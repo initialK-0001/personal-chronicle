@@ -44,6 +44,15 @@ final class Store {
             $out['blocks'][]=$x;
         }
         $out['work']=Works::relation($p['work']??null);
+        if (isset($p['exhibition'])) {
+            $items = $p['exhibition'];
+            if (!is_array($items) || !array_is_list($items)) throw new Failure('展示順を確認してください');
+            foreach ($items as $key) {
+                if (!is_string($key) || !preg_match('/^(?:(?:legacy-)?[1-9][0-9]{0,18}|dialogue-[a-f0-9]{64})$/D',$key)) throw new Failure('展示する投稿を選び直してください');
+            }
+            if (count(array_unique($items)) !== count($items)) throw new Failure('同じ投稿が展示順に重複しています');
+            $out['exhibition'] = $items;
+        }
         if(strlen(self::json($out))>900000)throw new Failure('投稿が大きすぎます',413);
         return $out;
     }
@@ -51,7 +60,18 @@ final class Store {
     public function one(int $id):array {$q=$this->db->prepare('SELECT * FROM chronicle_posts WHERE id=?');$q->execute([$id]);$r=$q->fetch();if(!$r)throw new Failure('投稿がありません',404);return $r;}
     public function create(array $content):array {
         $p=self::content($content);$this->validateImages($p);(new Works($this))->validate($p);$now=gmdate('Y-m-d\TH:i:s\Z');
-        $q=$this->db->prepare('INSERT INTO chronicle_posts(draft_json,created_at) VALUES(?,?)');$q->execute([self::json($p),$now]);return $this->one((int)$this->db->lastInsertId());
+        $this->db->beginTransaction();
+        try {
+            $q=$this->db->prepare('INSERT INTO chronicle_posts(draft_json,created_at) VALUES(?,?)');
+            $q->execute([self::json($p),$now]);
+            $row=$this->one((int)$this->db->lastInsertId());
+            $q=$this->db->prepare("INSERT INTO chronicle_history(post_id,revision,action,snapshot_json,saved_at) VALUES(?,1,'create',?,?)");
+            $q->execute([$row['id'],self::json($row),$now]);
+            $this->db->commit();
+            return $row;
+        } catch (\Throwable $e) {
+            $this->db->rollBack(); throw $e;
+        }
     }
     public function change(int $id,int $expected,string $action,?array $content=null):array {
         if(!in_array($action,['draft','release','unpublish','trash','restore'],true))throw new Failure('未対応の操作です');
@@ -64,13 +84,17 @@ final class Store {
             $r=$this->one($id);$now=gmdate('Y-m-d\TH:i:s\Z');
             if($r['visibility']==='trash'&&$action!=='restore')throw new Failure('削除済みです ゴミ箱から戻してください',409);
             if($action==='restore'&&$r['visibility']!=='trash')throw new Failure('削除されていません',409);
-            if(in_array($action,['draft','release'],true))(new Works($this))->validate($p??json_decode($r['draft_json'],true,512,JSON_THROW_ON_ERROR),$id);
+            if (in_array($action,['draft','release'],true)) {
+                $candidate = $p ?? json_decode($r['draft_json'],true,512,JSON_THROW_ON_ERROR);
+                (new Works($this))->validate($candidate,$id);
+                if (in_array((string)$id,$candidate['exhibition']??[],true)) throw new Failure('展示室自身は選べません');
+            }
             if($action==='draft'){
                 if($p===null)throw new Failure('本文を指定してください');
                 $q=$this->db->prepare('UPDATE chronicle_posts SET draft_json=? WHERE id=?');$q->execute([self::json($p),$id]);
             }elseif($action==='release'){
                 $p=$p??json_decode($r['draft_json'],true,512,JSON_THROW_ON_ERROR);
-                if(!array_filter($p['blocks'],fn($b)=>$b['type']==='image'||trim($b['text']??'')!==''))throw new Failure('本文を追加してください');
+                if(empty($p['exhibition'])&&!array_filter($p['blocks'],fn($b)=>$b['type']==='image'||trim($b['text']??'')!==''))throw new Failure('本文を追加してください');
                 $q=$this->db->prepare("UPDATE chronicle_posts SET draft_json=?,snapshot_json=?,visibility='public',published_at=?,updated_at=? WHERE id=?");$q->execute([self::json($p),self::json($p),$r['published_at']??$now,$now,$id]);
             }elseif($action==='trash'){$q=$this->db->prepare("UPDATE chronicle_posts SET visibility='trash' WHERE id=?");$q->execute([$id]);}
             else{$q=$this->db->prepare("UPDATE chronicle_posts SET visibility='private' WHERE id=?");$q->execute([$id]);}
@@ -80,7 +104,7 @@ final class Store {
     }
     public function publicPosts():array {
         $rows=$this->db->query("SELECT id,snapshot_json,published_at,updated_at FROM chronicle_posts WHERE visibility='public' ORDER BY published_at DESC,id DESC")->fetchAll();
-        $result=array_map(function($r){$p=json_decode($r['snapshot_json'],true,512,JSON_THROW_ON_ERROR);return ['id'=>(string)$r['id'],'title'=>$p['title'],'tags'=>$p['tags'],'work'=>$p['work']??null,'blocks'=>array_map(function($b){unset($b['id']);if($b['type']==='image')$b['src']=str_replace('/api/images/','/api/public/images/',$b['src']);return $b;},$p['blocks']),'date'=>$r['published_at'],'updatedAt'=>$r['updated_at']];},$rows);
+        $result=array_map(function($r){$p=json_decode($r['snapshot_json'],true,512,JSON_THROW_ON_ERROR);return ['id'=>(string)$r['id'],'title'=>$p['title'],'tags'=>$p['tags'],'work'=>$p['work']??null,'isExhibition'=>isset($p['exhibition']),'blocks'=>array_map(function($b){unset($b['id']);if($b['type']==='image')$b['src']=str_replace('/api/images/','/api/public/images/',$b['src']);return $b;},$p['blocks']),'date'=>$r['published_at'],'updatedAt'=>$r['updated_at']];},$rows);
         $visible=[];foreach((new Works($this))->published($result) as $w)$visible[$w['id']]=true;
         foreach($result as &$post)if(($post['work']['parent']??null)!==null&&!isset($visible[$post['work']['parent']]))$post['work']=null;unset($post);
         return $result;
