@@ -36,7 +36,10 @@ final class Works {
         $works=$this->published($posts);$byId=[];foreach($works as $w)$byId[$w['id']]=$w;
         $selected=null;foreach($posts as $p)if((string)$p['id']===$id)$selected=$p;
         if(!$selected)return '';
-        $html='';$r=$selected['work']??null;if(!$r)return '';
+        $html=!empty($selected['isExhibition'])?'<p><a href="/exhibitions/'.rawurlencode($id).'">展示室を開く</a></p>':'';
+        $r=$selected['work']??null;if(!$r)return $html;
+        $root=$r['role']==='work'?$id:($r['role']==='version'?$r['parent']:null);
+        if($root!==null&&isset($byId[$root]))$html.='<p><a href="/works/'.rawurlencode($root).'/versions">制作の変遷・バージョン比較</a></p>';
         $label=fn($w)=>$w['title']?:($w['parent_id']===null?'作品紹介':'バージョン紹介');
         $link=fn($w)=>'<a href="'.Web::escape($w['url']).'">'.Web::escape($label($w)).'</a>';
         if($r['parent']!==null&&isset($byId[$r['parent']]))$html.='<p>ギャラリー '.$link($byId[$r['parent']]).'</p>';
@@ -53,7 +56,7 @@ final class Works {
     public function page(array $posts,string $origin):string {
         $roots=array_filter($posts,fn($p)=>self::eligible($p)&&($p['work']['role']??null)==='work');
         usort($roots,fn($a,$b)=>strcmp($b['date']??'',$a['date']??''));
-        $body='<h1>ギャラリー</h1><section class="feed timeline">'.implode('',array_map(function($p){if($p['title']==='')$p['title']='作品紹介';return Web::card($p);},$roots)).'</section>';
+        $body='<h1>ギャラリー</h1><nav class="collectionlinks"><a href="/series">シリーズ</a><a href="/exhibitions">展示室</a><a href="/rediscover">過去の投稿を再発見</a></nav><section class="feed timeline">'.implode('',array_map(function($p){if($p['title']==='')$p['title']='作品紹介';return Web::card($p);},$roots)).'</section>';
         if(!$roots)$body.='<p>公開中のギャラリーはありません</p>';
         return '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>ギャラリー | Brand-new TOKYO</title><link rel="stylesheet" href="/style.css"><link rel="canonical" href="'.Web::escape($origin.'/works').'"></head><body><div class="masthead"><header><a class="brand" href="/">Brand-new <strong>TOKYO</strong></a></header></div><div class="layout"><aside class="sidebar"><nav class="browse-nav"><a href="/">すべて</a><a href="/?view=images">画像を含む投稿</a><a href="/?view=articles">文章のみ</a><a href="/works">ギャラリー</a></nav></aside><main>'.$body.'</main></div></body></html>';
     }

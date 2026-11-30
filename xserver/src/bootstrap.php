@@ -4,6 +4,8 @@ require_once __DIR__.'/Store.php';
 require_once __DIR__.'/Dialogues.php';
 require_once __DIR__.'/Web.php';
 require_once __DIR__.'/Works.php';
+require_once __DIR__.'/Gallery.php';
+require_once __DIR__.'/RevisionHistory.php';
 require_once __DIR__.'/Ads.php';
 require_once __DIR__.'/Auth.php';
 require_once __DIR__.'/Comments.php';

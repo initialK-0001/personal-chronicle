@@ -6,13 +6,32 @@ final class Legacy {
     private Store $store;private bool $enabled;private string $amazonTag;
     public function __construct(Store $store,bool $enabled,string $amazonTag=""){$this->store=$store;$this->enabled=$enabled;$this->amazonTag=preg_match("/^[A-Za-z0-9_-]{1,100}$/D",$amazonTag)?$amazonTag:"";}
     public function records(?string $path=null):array{
-        if(!$this->enabled)return [];
-        $out=[];$query=$this->store->db->prepare("SELECT i.original_json,e.legacy_id AS edited,e.visibility,e.snapshot_json,e.published_at,e.updated_at FROM chronicle_imports i LEFT JOIN chronicle_legacy_edits e ON e.legacy_id=i.legacy_id".($path!==null?" WHERE i.legacy_path=? OR LOWER(i.legacy_path)=LOWER(?)":""));$query->execute($path!==null?[$path,implode('/',array_map('rawurlencode',explode('/',$path)))]:[]);while($row=$query->fetch()){
+        return iterator_to_array($this->visibleRecords($path),false);
+    }
+    // Imported articles can contain the entire source HTML. Keep only one source
+    // record in PHP memory while projecting the catalogue into lightweight cards.
+    private function visibleRecords(?string $path=null,?array $ids=null):\Generator {
+        if(!$this->enabled)return;
+        $sql = 'SELECT i.original_json,e.legacy_id AS edited,e.visibility,e.snapshot_json,e.published_at,e.updated_at FROM chronicle_imports i LEFT JOIN chronicle_legacy_edits e ON e.legacy_id=i.legacy_id';
+        if ($ids !== null) {
+            if (!$ids) return;
+            if (count($ids)>400) {
+                foreach (array_chunk($ids,400) as $batch) yield from $this->visibleRecords(null,$batch);
+                return;
+            }
+            $sql .= ' WHERE i.legacy_id IN ('.implode(',',array_fill(0,count($ids),'?')).')';
+            $args = $ids;
+        } elseif ($path !== null) {
+            $sql .= ' WHERE i.legacy_path=? OR LOWER(i.legacy_path)=LOWER(?)';
+            $args = [$path,implode('/',array_map('rawurlencode',explode('/',$path)))];
+        } else $args = [];
+        $query = $this->store->db->prepare($sql); $query->execute($args);
+        while ($row=$query->fetch()) {
             $r=json_decode($row['original_json'],true,512,JSON_THROW_ON_ERROR);
             if($row['edited']!==null){if($row['visibility']!=='public')continue;if($row['snapshot_json']!==null){$p=json_decode($row['snapshot_json'],true,512,JSON_THROW_ON_ERROR);unset($r['archive_preview']);$r['title']=$p['title'];if(array_key_exists('thumbnail',$p))$r['thumbnail']=$p['thumbnail'];$r['original_html']=$p['html'];$r['published_at']=$r['published_at']??$row['published_at'];$r['updated_at']=$row['updated_at'];}}
             elseif($r['status']!=='publish'||($r['original_record']['post_password']??'')!=='')continue;
-            $out[]=$r;
-        }return $out;
+            yield $r;
+        }
     }
     public function categories():array {
         $out=[];foreach($this->records() as $r)foreach($r['terms']??[] as $t)if(($t['taxonomy']??'')==='category'){$slug=rawurldecode($t['slug']);$out[$slug]=['path'=>'/category/'.$slug,'name'=>$t['name']];}return array_values($out);
@@ -45,8 +64,8 @@ final class Legacy {
             return $m[1].htmlspecialchars(self::localUrl(html_entity_decode($m[2],ENT_QUOTES,'UTF-8')),ENT_QUOTES,'UTF-8').'"';
         },$safe);
     }
-    public function posts():array{
-        $out=[];foreach($this->records() as $r){if($r['type']!=='post')continue;
+    public function posts(?array $ids=null):array{
+        $out=[];foreach($this->visibleRecords(null,$ids) as $r){if($r['type']!=='post')continue;
             if(isset($r['archive_preview'])){$preview=$r['archive_preview'];if(($r['archive_source']??'')==='X')$preview['text']=preg_replace('/\s*Xの元投稿を開く\s*$/u','',$preview['text']);$blocks=[];if($preview['thumbnail'])$blocks[]=['type'=>'image','src'=>$preview['thumbnail'],'alt'=>''];$blocks[]=['type'=>'paragraph','text'=>$preview['text']];$out[]=['id'=>'legacy-'.$r['legacy_id'],'url'=>$r['path'],'title'=>$r['title'],'tags'=>array_column($r['terms'],'name'),'date'=>$r['published_at'],'updatedAt'=>$r['updated_at'],'blocks'=>$blocks];continue;}
             $html=str_replace('/api/images/','/api/public/images/',$this->html($r['original_html']));if(($r['archive_source']??'')==='X')$html=preg_replace('~<p>\s*<a[^>]*>Xの元投稿を開く</a>\s*</p>~u','',$html);$blocks=[];
             $thumb=isset($r['thumbnail'])?str_replace('/api/images/','/api/public/images/',self::localUrl($r['thumbnail'])):null;

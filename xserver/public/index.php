@@ -60,7 +60,32 @@ try {
         $sellers=Chronicle\Ads::sellers($config);if($sellers===null)throw new Chronicle\Failure('見つかりません',404);
         header('Content-Type: text/plain; charset=UTF-8');if($method==='GET')echo $sellers;exit;
     }
-    if($method==='GET'&&$path==='/works')serveHTML($works->page(array_merge($store->publicPosts(),$legacy->posts()),$config['origin']),true);
+    $catalogue = static function (?array $keys=null) use ($store,$legacy,$cards): array {
+        if ($keys===null) return array_merge($store->publicPosts(),$legacy->posts(),$cards());
+        $legacyIds=[]; $withDialogs=false;
+        foreach ($keys as $key) {
+            if (preg_match('/^legacy-([1-9][0-9]{0,18})$/D',$key,$m)) $legacyIds[]=$m[1];
+            if (str_starts_with($key,'dialogue-')) $withDialogs=true;
+        }
+        $wanted=array_fill_keys($keys,true);
+        return array_filter(array_merge($store->publicPosts(),$legacy->posts($legacyIds),$withDialogs?$cards():[]),fn($p)=>isset($wanted[$p['id']]));
+    };
+    if ($method==='GET' && preg_match('~^/works/([1-9][0-9]*)/versions$~D',$path,$match)) {
+        $gallery = new Chronicle\Gallery($store->publicPosts());
+        serveHTML($gallery->versions($match[1],Chronicle\Gallery::param('a'),Chronicle\Gallery::param('b'),Chronicle\Gallery::number('ai'),Chronicle\Gallery::number('bi')),true);
+    }
+    if ($method==='GET' && $path==='/exhibitions') serveHTML((new Chronicle\Gallery($store->publicPosts()))->exhibitions($page()),true);
+    if ($method==='GET' && preg_match('~^/exhibitions/([1-9][0-9]*)$~D',$path,$match)) {
+        $room=Chronicle\Gallery::publishedRoom($store,$match[1]);
+        serveHTML((new Chronicle\Gallery($catalogue($room['exhibition'])))->exhibition($match[1],$room,$page()),true);
+    }
+    if ($method==='GET' && $path==='/series') serveHTML((new Chronicle\Gallery($catalogue()))->series(Chronicle\Gallery::param('tag'),$page()),true);
+    if ($method==='GET' && $path==='/rediscover') {
+        $left=Chronicle\Gallery::param('a'); $right=Chronicle\Gallery::param('b');
+        $gallery = new Chronicle\Gallery($catalogue($left!=='' && $right!=='' ? [$left,$right] : null));
+        serveHTML($gallery->rediscover(Chronicle\Gallery::param('mode'),$left,$right,Chronicle\Gallery::param('q'),$page()),true);
+    }
+    if($method==='GET'&&$path==='/works')serveHTML($works->page($store->publicPosts(),$config['origin']),true);
     if($method==='GET'&&preg_match('~^/works/([1-9][0-9]*)$~D',$path,$wm)){
         foreach($works->published($store->publicPosts()) as $w)if($w['id']===$wm[1]){header('Location: '.$w['url'],true,302);exit;}
         throw new Chronicle\Failure('作品がありません',404);
@@ -73,7 +98,7 @@ try {
     }
     if(preg_match('~^/api/public/images/([a-f0-9]{64})$~D',$path,$m)&&$method==='GET')(new Chronicle\Media($store,$config['images']??''))->serve($m[1],true,$legacy->referencesImage($m[1]));
     if($method==='GET'&&str_starts_with($path,'/wp-content/uploads/'))$legacy->media($path,$config['legacy_uploads']??'');
-    $publicAssets=['/timeline-position.js'=>'text/javascript','/date-filter.js'=>'text/javascript','/style.css'=>'text/css','/timeline.js'=>'text/javascript','/public.js'=>'text/javascript','/login.js'=>'text/javascript','/comments.js'=>'text/javascript','/contact.js'=>'text/javascript'];
+    $publicAssets=['/gallery.css'=>'text/css','/gallery.js'=>'text/javascript','/timeline-position.js'=>'text/javascript','/date-filter.js'=>'text/javascript','/style.css'=>'text/css','/timeline.js'=>'text/javascript','/public.js'=>'text/javascript','/login.js'=>'text/javascript','/comments.js'=>'text/javascript','/contact.js'=>'text/javascript'];
     if($method==='GET'&&isset($publicAssets[$path])){header('Content-Type: '.$publicAssets[$path]);readfile(__DIR__.'/../ui'.$path);exit;}
     if($method==='GET'&&$path==='/robots.txt'){header('Content-Type: text/plain; charset=UTF-8');echo ($config['public_indexing']??false)===true?"User-agent: *\nDisallow: /admin\nDisallow: /api/\nDisallow: /login\nSitemap: ".$config['origin']."/sitemap.xml\n":"User-agent: *\nDisallow: /\n";exit;}
     if($method==='GET'&&$path==='/sitemap.xml'){if(($config['public_indexing']??false)!==true)throw new Chronicle\Failure('見つかりません',404);header('Content-Type: application/xml; charset=UTF-8');echo Chronicle\Web::sitemap($config['origin'],array_merge($store->publicPosts(),$cards()),$legacy,$works->published(array_merge($store->publicPosts(),$legacy->posts())));exit;}
@@ -107,8 +132,21 @@ try {
     $contact=new Chronicle\Contact($store,$config['rate_secret'],$legacy->find('/contact-form')!==null);
     if($path==='/api/public/contact'&&$method==='POST'){$contact->submit($input,$_SERVER['REMOTE_ADDR']??'unknown');respond(['received'=>true],202);}
     if($path==='/api/public/comments'&&$method==='POST'){$comments->submit($input,$_SERVER['REMOTE_ADDR']??'unknown');respond(['received'=>true],202);}
-    if(in_array($path,['/admin','/admin.html','/admin/dialogues','/admin/comments','/admin/legacy-edit','/admin/contact','/admin/works'],true)&&!$auth->loggedIn()){header('Location: /login',true,303);exit;}
+    if(in_array($path,['/admin','/admin.html','/admin/dialogues','/admin/comments','/admin/legacy-edit','/admin/contact','/admin/works','/admin/history'],true)&&!$auth->loggedIn()){header('Location: /login',true,303);exit;}
     $auth->guard();
+    if ($method==='GET' && $path==='/admin/history') {
+        $key = Chronicle\Gallery::param('post');
+        if (!preg_match('/^(?:legacy-)?[1-9][0-9]{0,18}$/D',$key)) throw new Chronicle\Failure('記事がありません',404);
+        serveHTML((new Chronicle\RevisionHistory($store,$legacy))->page($key,$page(),Chronicle\Gallery::param('a'),Chronicle\Gallery::param('b')));
+    }
+    if ($method==='GET' && $path==='/admin/exhibition-editor.js') {
+        header('Content-Type: text/javascript'); readfile(__DIR__.'/../ui/exhibition-editor.js'); exit;
+    }
+    if ($method==='GET' && $path==='/api/admin/exhibition-candidates') {
+        $posts = $catalogue();
+        usort($posts,fn($a,$b)=>strcmp($b['date']??'', $a['date']??''));
+        respond(['posts'=>array_map(fn($p)=>['id'=>$p['id'],'label'=>Chronicle\Web::date($p['date']).'　'.Chronicle\Gallery::title($p),'tags'=>$p['tags']],$posts)]);
+    }
     if ($dialoguesEnabled && $method==='GET' && $path==='/admin/dialogues') serveHTML(file_get_contents(__DIR__.'/../ui/dialogues.html'));
     if ($dialoguesEnabled && $method==='GET' && in_array($path,['/admin/dialogues.js','/admin/dialogue-import.js','/admin/dialogue-export.js','/admin/dialogue-sync.js','/admin/dialogue-zip.js','/admin/dialogue-zip-import.js'],true)) {header('Content-Type: text/javascript');readfile(__DIR__.'/../ui/'.basename($path));exit;}
     if ($dialoguesEnabled && $method==='POST' && $path==='/api/admin/dialogues/import') {respond(['received'=>true]+$dialogues->receive($input));}
