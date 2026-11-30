@@ -130,3 +130,62 @@ header .brand,.mainnav button{background:transparent}.mainnav button[aria-presse
   }
   .masthead .site-description { margin-bottom: 5px; }
 }
+
+/* 公開タイムラインは画像に画面幅を使い、本文と操作部には余白を取る。 */
+.public-layout:has(#feed:not([hidden])) {
+  --reading-inset: max(16px, calc((100% - 1120px) / 2));
+  display: block;
+  max-width: none;
+  padding-inline: 0;
+
+  > .sidebar {
+    margin: 0 var(--reading-inset) 16px;
+    width: auto;
+    border: 0;
+  }
+  .browse-nav { flex-direction: row; flex-wrap: wrap; }
+  .browse-nav button { width: auto; }
+  .sidebar #themes {
+    display: flex;
+    flex-wrap: nowrap;
+    gap: 4px;
+    overflow-x: auto;
+  }
+  .sidebar #themes button { flex: none; width: auto; }
+
+  > main { padding-inline: 0; }
+  main > :not(#feed),
+  #feed :is(h2, .timeline-content p, figcaption, .postmeta) {
+    margin-inline: var(--reading-inset);
+  }
+
+  #feed .has-thumbnail {
+    display: flex;
+    flex-direction: column;
+    gap: 12px;
+  }
+  #feed .has-thumbnail .entry-body {
+    order: -1;
+    contain: none;
+    min-height: 0;
+  }
+  #feed .has-thumbnail .timeline-content { flex: none; }
+  #feed .has-thumbnail .timeline-content p { max-height: none; }
+
+  #feed .article-thumbnail {
+    align-self: center;
+    width: fit-content;
+    max-width: 100%;
+    background: none;
+    border: 0;
+  }
+  #feed :is(.article-thumbnail, .timeline-content) img {
+    display: block;
+    width: auto;
+    max-width: 100%;
+    height: auto;
+    max-height: none;
+    aspect-ratio: auto;
+    margin-inline: auto;
+  }
+}
