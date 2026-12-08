@@ -203,3 +203,27 @@ header .brand,.mainnav button{background:transparent}.mainnav button[aria-presse
   white-space: pre-wrap;
   overflow-wrap: anywhere;
 }
+
+/* 公開投稿の動画。本文幅に合わせ、再生前にも表示領域を確保する。 */
+.post-video {
+  width: min(100%, 800px);
+  margin: 16px auto;
+  cursor: default;
+  text-align: right;
+}
+.post-video iframe {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  min-height: 200px;
+  border: 0;
+  border-radius: 8px;
+  background: #111;
+}
+.post-video > a {
+  display: inline-block;
+  margin-top: 5px;
+  font-size: 13px;
+  line-height: 1.6;
+  overflow-wrap: anywhere;
+}
