@@ -75,7 +75,7 @@ header .brand,.mainnav button{background:transparent}.mainnav button[aria-presse
 /* 一覧だけをコンパクトにする 個別記事の組版は維持 */
 .timeline-post.article-row{padding:18px 0;gap:20px}
 .timeline-post.has-thumbnail{grid-template-columns:minmax(0,min(34%,300px)) minmax(0,1fr)}
-.timeline-post .timeline-content p{white-space:normal;margin:0}
+.timeline-post .timeline-content p{white-space:pre-wrap;margin:0}
 .timeline-post .postmeta{margin-top:8px;align-items:center;font-size:12px;line-height:1.4}
 .timeline-post .postmeta .readmore{margin:0;white-space:nowrap}
 .timeline-post .post-tags{overflow:hidden;text-overflow:ellipsis;white-space:nowrap;min-width:0;flex:1}
@@ -131,7 +131,7 @@ header .brand,.mainnav button{background:transparent}.mainnav button[aria-presse
   .masthead .site-description { margin-bottom: 5px; }
 }
 
-/* 公開タイムラインは画像に画面幅を使い、本文と操作部には余白を取る。 */
+/* 公開タイムラインは本文・画像・操作部を同じ幅に収める。 */
 .public-layout:has(#feed:not([hidden])) {
   --reading-inset: max(16px, calc((100% - 1120px) / 2));
   display: block;
@@ -154,10 +154,17 @@ header .brand,.mainnav button{background:transparent}.mainnav button[aria-presse
   .sidebar #themes button { flex: none; width: auto; }
 
   > main { padding-inline: 0; }
-  main > :not(#feed),
-  #feed :is(h2, .timeline-content p, figcaption, .postmeta) {
-    margin-inline: var(--reading-inset);
+  main > :not(#feed) { margin-inline: var(--reading-inset); }
+  #feed .timeline-post { padding-inline: var(--reading-inset); }
+
+  /* 紹介文は画像付き記事の行数制限を受けず、画像は末尾に並べる。 */
+  #feed .character-intro { gap: 12px; }
+  #feed .character-intro .timeline-content a {
+    display: block;
+    color: inherit;
+    text-decoration: none;
   }
+  #feed .character-intro .article-thumbnail { justify-self: center; }
 
   #feed .has-thumbnail {
     display: flex;
@@ -188,4 +195,11 @@ header .brand,.mainnav button{background:transparent}.mainnav button[aria-presse
     aspect-ratio: auto;
     margin-inline: auto;
   }
+}
+
+/* Preserve authored line breaks in the text blocks wherever articles are displayed. */
+.rendered :is(h1,h2,h3,figcaption),
+.gallery-page [aria-label="作品紹介"] :is(p,h2,blockquote,figcaption) {
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
