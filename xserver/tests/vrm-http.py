@@ -23,8 +23,8 @@ with tempfile.TemporaryDirectory() as folder:
     sp.run([php,str(root/'bin/setup.php')],env=env,check=True)
     proc=sp.Popen([php,'-d','post_max_size=72M','-S',host,'-t',str(root/'public'),str(root/'public/index.php')],env=env,stdout=sp.DEVNULL,stderr=open(d/'log','w'))
     try:
-        def client():return req.build_opener(req.ProxyHandler({}),req.HTTPCookieProcessor(http.cookiejar.CookieJar()))
-        admin=client();public=client();csrf=''
+        def client(jar=None):return req.build_opener(req.ProxyHandler({}),req.HTTPCookieProcessor(jar if jar is not None else http.cookiejar.CookieJar()))
+        jar=http.cookiejar.CookieJar();admin=client(jar);public=client();csrf=''
         def call(url,data=None,code=200,anon=False,rev=0,auth=True,raw=False):
             headers={'Origin':origin,'X-VRM-Revision':str(rev)}
             if auth:headers['X-CSRF-Token']=csrf
@@ -40,7 +40,7 @@ with tempfile.TemporaryDirectory() as folder:
             except urllib.error.URLError:time.sleep(.05)
         csrf=call('/api/login',{'password':password})['csrf']
         assert '3Dモデルの管理' in call('/admin/vrm',raw=True).decode()
-        for name in ['stage.js','stage.css','viewer.js']:assert len(call('/vrm/'+name,anon=True,raw=True))>100
+        for name in ['stage.js','stage.css','viewer.js','preview.js']:assert len(call('/vrm/'+name,anon=True,raw=True))>100
         def create(title,work):
             return str(call('/api/admin/posts',{'title':title,'work':work,'blocks':[{'type':'paragraph','text':'説明'}],'tags':[]},201)['post']['id'])
         parent=create('作品',{'role':'work','parent':None})
@@ -58,8 +58,20 @@ with tempfile.TemporaryDirectory() as folder:
         state=call(path+'/upload?color=rose&motion=wave',m)
         assert state['draft']['hash']==hashlib.sha256(m).hexdigest()
         tail='/file?v='+state['draft']['hash']
-        assert call(path+tail,raw=True)==m
+        def verify(route,file,admin=False,full=True):
+            options=dict(url=origin+route,file=str(file),csrf=csrf if admin else '',
+                         cookie='; '.join(c.name+'='+c.value for c in jar) if admin else '',full=full)
+            sp.run(['node',str(root/'vrm/verify-preview.mjs')],input=json.dumps(options).encode(),check=True)
+        src=d/'model.vrm';src.write_bytes(m)
+        assert (d/'images'/'vrm-showcase'/(state['draft']['hash']+'.vrm')).read_bytes()==m
+        call(path+tail,code=404)
         call(path+tail,anon=True,code=401);call(pub+tail,anon=True,code=404)
+        call(path+'/preview?v=1',b'test',anon=True,code=401)
+        call(path+'/preview?v=1',b'test',auth=False,code=403)
+        call(path+'/preview?v=0',b'test',code=409)
+        call('/api/admin/vrm/sample',b'x',anon=True,code=401)
+        verify('/api/admin/vrm/sample',root/'ui/vrm/robot.bin',True)
+        verify(path+'/preview?v=1',src,True,False)
         call(path+'/publish',{'confirm':True},rev=1,code=409)
         post(version,'release',1)
         assert call(pub,anon=True)['item'] is None
@@ -67,19 +79,29 @@ with tempfile.TemporaryDirectory() as folder:
         assert '/vrm/stage.js' not in call('/',anon=True,raw=True).decode()
         call(path+'/publish',{},rev=1,code=422)
         call(path+'/publish',{'confirm':True},rev=1)
-        assert call(pub+tail,anon=True,raw=True)==m
+        meta=call(pub,anon=True)['item']
+        assert set(meta)=={'id','color','motion','bytes'} and meta['id']!=state['draft']['hash']
+        view=pub+'/preview?v='+meta['id']
+        call(pub+tail,anon=True,code=404)
+        call(view,anon=True,code=404)
+        call(view,b'not a key',anon=True,code=400)
+        call(pub+'/preview?v=wrong',b'x',anon=True,code=404)
+        try:public.open(req.Request(origin+view,b'x',headers={'Origin':'https://example.invalid','Content-Type':'application/octet-stream'}))
+        except urllib.error.HTTPError as e:assert e.code==403
+        else:raise AssertionError('cross-origin')
+        verify(view,src,False,bool(os.getenv('VRM_TEST_FILE')))
         call(path+'/save',{'color':'sky'},rev=1,code=409)
         call(path+'/save',{'color':'sky'},rev=2)
         assert call(pub,anon=True)['item']['color']=='rose'
         call(path+'/discard',{},rev=3)
-        post(parent,'unpublish',2)
+        post(parent,'unpublish',2);call(view,b'x',anon=True,code=404)
         call(pub+tail,anon=True,code=404)
         post(parent,'release',3)
         assert call(pub,anon=True)['item']['color']=='rose'
         call(path+'/hide',{},rev=4);call(pub+tail,anon=True,code=404)
-        assert call(path+tail,raw=True)==m
+        call(path+tail,code=404);call(view,b'x',anon=True,code=404)
         call(path+'/publish',{'confirm':True},rev=5)
-        post(version,'unpublish',2);call(pub+tail,anon=True,code=404)
+        post(version,'unpublish',2);call(view,b'x',anon=True,code=404);call(pub+tail,anon=True,code=404)
         print('VRMの登録・認証・公開前後・改稿・競合・非公開・親の公開範囲を確認',len(m))
     finally:
         proc.terminate();proc.wait()

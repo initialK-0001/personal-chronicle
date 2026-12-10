@@ -37,9 +37,14 @@ function buildStage(name){
   color(settings.color);loading.hidden=false;controls.hidden=true;
   loading.textContent='3Dモデルを読み込んでいます';
   try{
-   const [mod,bytes]=await Promise.all([import('/vrm/viewer.js'),source()]);
+   const mod=await import('/vrm/viewer.js');
    if(expected!==token)return false;
-   const v=await mod.viewer(root,bytes,{...settings});
+   const bytes=await source();
+   let v;
+   try{
+    if(expected!==token)return false;
+    v=await mod.viewer(root,bytes.scene??bytes,{...settings});
+   }finally{bytes.release?.()}
    if(expected!==token){v.dispose();return false}
    instance=v;loading.hidden=true;controls.hidden=false;return true;
   }catch(e){
@@ -63,10 +68,9 @@ function buildStage(name){
  }
  return {root,start,stop,deferred,color,motion:value=>instance?.setMotion(value)};
 }
-const bytesFrom=url=>async()=>{
- const r=await fetch(url,{cache:'no-store'});
- if(!r.ok)throw Error('このモデルは公開されていません');
- return r.arrayBuffer();
+const protectedView=(url,csrf)=>async()=>{
+ const {openPreview}=await import('/vrm/preview.js');
+ return openPreview(url,csrf);
 };
 async function publicView(key){
  if(!keyPattern.test(key))return;
@@ -87,7 +91,7 @@ async function publicView(key){
    const heading=intro.querySelector('h1')||intro.querySelector('.hint')||intro.querySelector('time');
    if(heading)heading.after(stage.root);else intro.prepend(stage.root);
   }
-  stage.deferred(bytesFrom(url+'/file?v='+item.hash),item);
+  stage.deferred(protectedView(url+'/preview?v='+item.id),item);
  };
  // The article is redrawn once after the public API finishes.
  const article=document.getElementById('articlePage');
@@ -144,8 +148,8 @@ async function desk(){
   state=s;input.value='';showState();clear();
   get('motion').value=s?.draft?.motion||'auto';get('color').value=s?.draft?.color||'mint';
   if(s?.draft){
-   note('VRM '+s.draft.format+'　'+(s.draft.bytes/1048576).toFixed(1)+' MB'+(!s.visible?'　作品とバージョンの公開後に3D表示を公開できます':''));
-   await preview(bytesFrom(base+key+'/file?v='+s.draft.hash));
+   note('保護プレビュー　VRM '+s.draft.format+'　'+(s.draft.bytes/1048576).toFixed(1)+' MB'+(!s.visible?'　作品とバージョンの公開後に3D表示を公開できます':''));
+   await preview(protectedView(base+key+'/preview?v='+s.revision,token));
   }else note(key?'このバージョンのVRMを選んでください':'バージョンを選んでください');
  }
  const handle=fn=>async()=>{
@@ -173,8 +177,8 @@ async function desk(){
  get('sample').onclick=handle(async()=>{
   if(demo){demo=false;await display(state);return}
   demo=true;lock();
-  note('見本を表示中です。動きと背景を試せます。見本は保存・公開されません。');
-  await preview(async()=> (await import('/vrm/viewer.js')).sample());
+  note('保護プレビューで見本を表示中です。動きと背景を試せます。見本は保存・公開されません。');
+  await preview(protectedView(base+'sample',token));
  });
  input.onchange=async()=>{
   const file=input.files[0];
@@ -192,8 +196,12 @@ async function desk(){
   const s=await request(base+key+'/'+action+tail,{method:'POST',headers:{
    'X-CSRF-Token':token,'X-VRM-Revision':String(state.revision),'Content-Type':file?'application/octet-stream':'application/json'
   },body:file||JSON.stringify({...settings(),confirm})});
-  if(action==='discard')await display(s);
-  else{state=s;if(file)input.value='';showState()}
+  if(file||action==='discard'){
+   await display(s);
+   if(s.draft&&!previewReady)return;
+   if(file){note('下書きに保存しました。公開時と同じ保護プレビューを表示しています。');return}
+  }
+  else{state=s;showState()}
   note(({publish:'3D表示を公開しました',hide:'3D表示の公開を停止しました',discard:'下書きの変更を取り消しました'})[action]||'下書きを保存しました　公開中の表示は変わりません');
  };
  get('save').onclick=handle(()=>change(input.files.length?'upload':'save'));

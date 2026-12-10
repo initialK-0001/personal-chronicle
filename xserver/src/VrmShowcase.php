@@ -2,6 +2,7 @@
 declare(strict_types=1);
 namespace Chronicle;
 
+require_once __DIR__.'/VrmPreview.php';
 if(is_file(__DIR__.'/VroidTimeline.php'))require_once __DIR__.'/VroidTimeline.php';
 
 /** VRM files live outside the document root. Each version has its own draft and release. */
@@ -172,14 +173,8 @@ final class VrmShowcase {
         $item=$this->state($key)['live'];
         return $item && $this->visible($key) && is_file($this->file($item))?$item:null;
     }
-    private function stream(?array $item):never {
-        if (!$item || ($_GET['v']??'')!==$item['hash'] || !is_file($this->file($item))) throw new Failure('公開されていません',404);
-        header('Content-Type: model/gltf-binary');
-        header('Content-Disposition: inline; filename="model.vrm"');
-        header('Cross-Origin-Resource-Policy: same-origin');
-        header('Cache-Control: private, no-store');
-        header('Content-Length: '.$item['bytes']);
-        readfile($this->file($item));exit;
+    private static function releaseId(string $key,array $item,array $config):string {
+        return hash_hmac('sha256','vrm-view/'.$key.'/'.$item['hash'],$config['rate_secret']);
     }
     public static function decorate(string $html):string {
         $path=parse_url($_SERVER['REQUEST_URI']??'/',PHP_URL_PATH);
@@ -189,15 +184,20 @@ final class VrmShowcase {
         return str_replace('</head>','<link rel="stylesheet" href="/vrm/stage.css"><script type="module" src="/vrm/stage.js"></script></head>',$html);
     }
     public static function route(Store $store,array $config,string $method,string $path):void {
-        if ($method==='GET'&&preg_match('~^/vrm/(stage\.js|stage\.css|viewer\.js)$~D',$path,$m)){
+        if ($method==='GET'&&preg_match('~^/vrm/(stage\.js|stage\.css|viewer\.js|preview\.js)$~D',$path,$m)){
             header('Content-Type: '.(str_ends_with($path,'.css')?'text/css':'text/javascript').'; charset=UTF-8');
             readfile(__DIR__.'/../ui/vrm/'.$m[1]);exit;
         }
-        if ($method==='GET'&&preg_match('~^/api/vrm/('.self::KEY.')(/file)?$~D',$path,$m)){
+        if(str_starts_with($path,'/api/vrm/')){
+            if(!preg_match('~^/api/vrm/('.self::KEY.')(/preview)?$~D',$path,$m))throw new Failure('ページがありません',404);
             $service=new self($store,$config);
             $item=$service->released($m[1]);
-            if(isset($m[2]))$service->stream($item);
-            \respond(['item'=>$item]);
+            $id=$item?self::releaseId($m[1],$item,$config):null;
+            if(!isset($m[2])&&$method==='GET'){
+                \respond(['item'=>$item?['id'=>$id,'bytes'=>$item['bytes'],'motion'=>$item['motion'],'color'=>$item['color']]:null]);
+            }
+            if($method!=='POST'||!isset($m[2])||!$item||($_GET['v']??null)!==$id)throw new Failure('公開されていません',404);
+            VrmPreview::send($service->file($item),$config['origin']);
         }
         if($path!=='/admin/vrm'&&!str_starts_with($path,'/api/admin/vrm/'))return;
         $auth=new Auth($store,$config);$auth->start();
@@ -210,9 +210,16 @@ final class VrmShowcase {
             \serveHTML(file_get_contents(__DIR__.'/../ui/vrm/admin.html'));
         }
         if($method==='GET'&&$path==='/api/admin/vrm/list')\respond(['models'=>array_values($service->choices())]);
-        if(!preg_match('~^/api/admin/vrm/('.self::KEY.')(?:/(file|upload|save|discard|publish|hide))?$~D',$path,$m))throw new Failure('ページがありません',404);
+        if($method==='POST'&&$path==='/api/admin/vrm/sample'){
+            VrmPreview::send(__DIR__.'/../ui/vrm/robot.bin',$config['origin']);
+        }
+        if(!preg_match('~^/api/admin/vrm/('.self::KEY.')(?:/(preview|upload|save|discard|publish|hide))?$~D',$path,$m))throw new Failure('ページがありません',404);
         $key=$m[1];$action=$m[2]??'';
-        if($method==='GET'&&$action==='file')$service->stream($service->state($key)['draft']);
+        if($method==='POST'&&$action==='preview'){
+            $state=$service->state($key);
+            if(!$state['draft']||($_GET['v']??'')!==(string)$state['revision'])throw new Failure('下書きを再読み込みしてください',409);
+            VrmPreview::send($service->file($state['draft']),$config['origin']);
+        }
         if ($method==='GET'&&$action==='')$s=$service->state($key);
         elseif($method==='POST'){
             $rev=filter_var($_SERVER['HTTP_X_VRM_REVISION']??'',FILTER_VALIDATE_INT);

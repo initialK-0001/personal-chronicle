@@ -30,7 +30,7 @@
     <option value="sky">空色</option><option value="dusk">夜空</option>
    </select></label>
    <div class="vs-actions"><button id="vs-save" class="primary">下書きに保存</button><button id="vs-discard">変更を取り消す</button></div>
-   <p class="vs-note">ファイルを選ぶとこの端末で試せます。下書きを保存しても公開中の表示は変わりません。</p>
+   <p class="vs-note">ファイルを選ぶとこの端末で試せます。保存後は公開時と同じ保護プレビューに切り替わります。下書きの保存だけでは公開されません。</p>
    <div class="vs-actions"><button class="primary" id="vs-publish">3D表示を公開</button><button id="vs-hide">公開を停止</button></div>
   </fieldset>
   <p role="status" id="vs-message" aria-live="polite">バージョンを読み込んでいます</p>
@@ -40,7 +40,7 @@
 <dialog id="vs-confirm">
  <form method="dialog"><h2>3D表示を公開しますか</h2>
  <p id="vs-which"></p>
- <p>閲覧者の端末にVRMファイル本体が届きます。ファイルの保存や再利用を完全に防ぐことはできません。</p>
+ <p>元のVRMファイルは配信しません。表示に必要な3Dデータからの復元や再利用を完全に防ぐことはできません。</p>
  <p>衣装・髪型・素材を含め、モデルデータを公開できることをご確認ください。</p>
  <div class="vs-actions"><button value="cancel" autofocus>キャンセル</button><button class="primary" value="yes">確認して公開</button></div>
  </form>
