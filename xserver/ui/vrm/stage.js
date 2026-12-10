@@ -66,7 +66,8 @@ function buildStage(name){
    root.addEventListener('vs-remove',()=>observe.disconnect(),{once:true});observe.observe(root);
   }
  }
- return {root,start,stop,deferred,color,motion:value=>instance?.setMotion(value)};
+ return {root,start,stop,deferred,color,motion:(value,d)=>instance?.setMotion(value,d),
+  direction:d=>instance?.setDirection(d),seek:time=>instance?.seek(time)};
 }
 const protectedView=(url,csrf)=>async()=>{
  const {openPreview}=await import('/vrm/preview.js');
@@ -111,9 +112,38 @@ async function desk(){
  const stage=buildStage('プレビュー');
  let demo=false,state=null,key='',token='',busy=false,previewReady=false,seq=0;
  const note=(text,error=false)=>{notice.dataset.error=String(error);notice.textContent=text};
+ const {examples,interpret,describe}=await import('/vrm/direction.js');
+ const prompt=get('prompt'),result=get('result'),chips=get('examples');
+ let direction={};
  const settings=()=>({motion:get('motion').value,color:get('color').value});
- const unsaved=()=>!demo&&(!!input.files.length||!!(state?.draft&&Object.entries(settings()).some(([k,v])=>state.draft[k]!==v)));
+ const unsaved=()=>!demo&&(!!input.files.length||!!(state?.draft&&(
+  (state.draft.prompt??'')!==prompt.value||Object.entries(settings()).some(([k,v])=>state.draft[k]!==v))));
+ function feedback(){
+  const summary=describe(direction);
+  result.dataset.unknown=String(!summary&&!!prompt.value.trim());
+  result.textContent=summary?'反映する指定　'+summary:prompt.value.trim()?
+   '対応する言葉が見つかりません。上の「紹介の動き」がそのまま使われます。':
+   '例文を選ぶか、日本語で入力してください。空欄なら上の設定で動きます。';
+  for(const button of chips.children){
+   if(button.dataset.example)button.setAttribute('aria-pressed',String(prompt.value===button.dataset.example));
+   else button.disabled=!prompt.value;
+  }
+ }
+ function edit(){
+  direction=interpret(prompt.value);feedback();stage.direction(direction);lock();
+ }
+ for(const [label,text] of Object.entries({...examples,'クリア':''})){
+  const button=document.createElement('button');button.type='button';button.textContent=label;button.dataset.example=text;
+  button.onclick=()=>{prompt.value=text;edit()};
+  chips.append(button);
+ }
+ prompt.oninput=e=>{if(!e.isComposing)edit()};
+ prompt.oncompositionend=edit;
+ for(const button of get('seek').querySelectorAll('button')){
+  button.onclick=()=>stage.seek(Number(button.dataset.time));
+ }
  const lock=()=>{
+  get('seek').hidden=!previewReady;
   select.disabled=search.disabled=busy;
   field.disabled=busy||(!demo&&(!key||!state));
   input.disabled=demo;
@@ -137,16 +167,17 @@ async function desk(){
  async function preview(source){
   const own=++seq;
   previewReady=false;lock();get('preview').replaceChildren(stage.root);
-  const ready=await stage.start(source,settings());
+  const ready=await stage.start(source,{...settings(),direction});
   if(own!==seq)return;
   previewReady=ready;
-  if(ready){stage.color(settings().color);stage.motion(settings().motion)}
+  if(ready){stage.color(settings().color);stage.motion(settings().motion,direction)}
   else note('プレビューを読み込めませんでした　ファイルと端末の3D対応をご確認ください',true);
   lock();
  }
  async function display(s){
   state=s;input.value='';showState();clear();
   get('motion').value=s?.draft?.motion||'auto';get('color').value=s?.draft?.color||'mint';
+  prompt.value=s?.draft?.prompt??'';direction=s?.draft?.direction??{};feedback();
   if(s?.draft){
    note('保護プレビュー　VRM '+s.draft.format+'　'+(s.draft.bytes/1048576).toFixed(1)+' MB'+(!s.visible?'　作品とバージョンの公開後に3D表示を公開できます':''));
    await preview(protectedView(base+key+'/preview?v='+s.revision,token));
@@ -175,9 +206,14 @@ async function desk(){
  });
  select.onchange=choose;
  get('sample').onclick=handle(async()=>{
-  if(demo){demo=false;await display(state);return}
+  if(demo){
+   demo=false;
+   if(state?.draft)await display(state);
+   else{clear();note(key?'設定を引き継ぎました。VRMを選んでください':'バージョンを選んでください')}
+   return;
+  }
   demo=true;lock();
-  note('保護プレビューで見本を表示中です。動きと背景を試せます。見本は保存・公開されません。');
+  note('保護プレビューで見本を表示中です。表情と動き、背景を試せます。見本は保存・公開されません。');
   await preview(protectedView(base+'sample',token));
  });
  input.onchange=async()=>{
@@ -187,15 +223,17 @@ async function desk(){
   note('端末内でプレビューしています　まだ保存されていません');
   await preview(()=>file.arrayBuffer());
  };
- get('motion').onchange=()=>{stage.motion(settings().motion);lock()};
+ get('motion').onchange=()=>{stage.motion(settings().motion,direction);lock()};
  get('color').onchange=()=>{stage.color(settings().color);lock()};
  const change=async(action,confirm=false)=>{
   const file=action==='upload'?input.files[0]:null;
+  const acting={prompt:prompt.value,direction};
   const tail=file?'?'+new URLSearchParams(settings()):'';
   note(file?'VRMを保存しています':'変更を反映しています');
   const s=await request(base+key+'/'+action+tail,{method:'POST',headers:{
+   ...(file?{'X-VRM-Acting':encodeURIComponent(JSON.stringify(acting))}:{}),
    'X-CSRF-Token':token,'X-VRM-Revision':String(state.revision),'Content-Type':file?'application/octet-stream':'application/json'
-  },body:file||JSON.stringify({...settings(),confirm})});
+  },body:file||JSON.stringify(action==='save'?{...settings(),...acting}:{confirm})});
   if(file||action==='discard'){
    await display(s);
    if(s.draft&&!previewReady)return;

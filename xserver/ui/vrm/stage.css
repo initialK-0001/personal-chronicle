@@ -45,9 +45,30 @@
 #vs-confirm{border:0;border-radius:16px;max-width:min(430px,90vw);padding:24px}
 #vs-confirm::backdrop{background:#0d252281}
 #vs-confirm h2{font-size:20px;margin:0}
-@media(max-width:740px){.vs-admin .vs-desk{display:flex;flex-direction:column;padding:18px 16px}.vs-config,#vs-preview{width:100%}.vs-stage{width:min(100%,380px)}.vs-controls button{font-size:13px;padding:9px 4px}}
-@media(min-width:741px){.vs-stage{width:min(100%,420px,max(290px,45svh))}#vs-preview{position:sticky;top:12px}}
+@media(max-width:740px){.vs-admin .vs-desk{display:flex;flex-direction:column;padding:18px 16px}.vs-config,.vs-monitor{width:100%}.vs-stage{width:min(100%,380px)}.vs-controls button{font-size:13px;padding:9px 4px}}
+@media(min-width:741px){.vs-stage{width:min(100%,420px,max(290px,45svh))}.vs-monitor{position:sticky;top:12px}#vs-preview .vs-stage{width:min(100%,390px,max(210px,calc((100svh - 148px)*.5625)))}}
 
 #vs-sample,.vs-manage{display:inline-flex;align-items:center;min-height:38px;line-height:1.5;padding:5px 12px;font:inherit;font-size:14px;color:#17634e;background:#eff9f4;border:1px solid #acd4c4;border-radius:10px;cursor:pointer;text-decoration:none}
 .vs-manage{margin:4px auto}
 .trial .vs-manage{margin:0;background:transparent;color:inherit;border:0;padding:0;min-height:0;text-decoration:underline}
+
+.vs-monitor{min-width:0}
+.vs-acting{border:1px solid #cfe2da;background:#f2f8f5;border-radius:12px;padding:13px 14px;color:#254738}
+.vs-acting label{margin:0 0 7px}
+.vs-acting label span{font-size:12px;color:#536c61;font-weight:400}
+#vs-prompt{display:block;width:100%;box-sizing:border-box;resize:vertical;min-height:5.9em;padding:9px 11px;border:1px solid #aecac0;background:white;color:#193a2b;border-radius:8px;font-weight:400;font-family:inherit;font-size:16px;line-height:1.55}
+.vs-chips{display:flex;flex-wrap:wrap;gap:6px;align-items:center;margin-top:10px}
+.vs-chips button{padding:6px 10px;min-height:34px;background:white;border:1px solid #bacfc5;border-radius:16px;color:#235440;cursor:pointer;font:inherit;font-size:13px;line-height:1.4}
+.vs-chips button:hover:not(:disabled),.vs-chips button[aria-pressed=true]{background:#20604b;border-color:#20604b;color:white}
+#vs-examples button:last-child{color:#536c61;background:transparent;border-color:transparent;text-decoration:underline}
+#vs-result{margin:10px 0 7px;line-height:1.7;font-size:13px;font-weight:600;color:#1d654c;overflow-wrap:anywhere}
+#vs-result[data-unknown=true]{color:#8b4a0b}
+.vs-acting details,#vs-seek{font:13px/1.65 sans-serif;color:#415e51}
+.vs-acting summary{cursor:pointer}
+.vs-acting dl{display:grid;grid-template-columns:auto 1fr;gap:5px 10px}
+.vs-acting dt{font-weight:bold}
+.vs-acting dd{margin:0}
+.vs-acting p:last-child{margin-bottom:0}
+#vs-seek{justify-content:center;margin:0 auto 14px}
+#vs-preview .vs-stage{margin-bottom:0}
+@media(max-width:740px){.vs-acting{padding:12px}.vs-chips button{min-height:38px}#vs-seek{margin-top:8px}}

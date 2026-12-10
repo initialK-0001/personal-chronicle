@@ -2,7 +2,7 @@ import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {VRMLoaderPlugin,VRMUtils} from '@pixiv/three-vrm';
-import {duration,poseDriver,sequence,shot} from './motion.js';
+import {duration,poseDriver,sequence,shot,direct} from './motion.js';
 
 export async function viewer(host,buffer,options){
  const manager=new T.LoadingManager();
@@ -17,7 +17,7 @@ export async function viewer(host,buffer,options){
  scene.add(vrm.scene);
  vrm.scene.traverse(o=>{if(o.isMesh)o.frustumCulled=false});
  const drive=poseDriver(vrm);
- let plan=sequence(options.motion);
+ let base=sequence(options.motion),plan=direct(base,options.direction),poseDirty=false;
  drive(0,plan);vrm.update(0);vrm.scene.updateMatrixWorld(true);
  const vec=new T.Vector3();
  const bone=name=>vrm.humanoid.getRawBoneNode(name);
@@ -87,7 +87,7 @@ export async function viewer(host,buffer,options){
   if(free){
    orbit.reset();camera({yaw:0,pitch:0,focus:.5,scale:1.18});orbit.target.copy(target);orbit.update();
   }else{
-   elapsed=0;plan=sequence(options.motion);playing=true;
+   elapsed=0;base=sequence(options.motion);plan=direct(base,options.direction);playing=true;
    vrm.springBoneManager?.reset();
   }
   sync();
@@ -118,7 +118,7 @@ export async function viewer(host,buffer,options){
   const s=elapsed%duration,v=shot(s,plan);
   dirty=false;
   if(free)orbit.update();
-  if(playing||!elapsed){drive(s,plan,v.yaw,free);vrm.update(dt);vrm.scene.updateMatrixWorld(true)}
+  if(playing||!elapsed||poseDirty){poseDirty=false;drive(s,plan,v.yaw,free);vrm.update(dt);vrm.scene.updateMatrixWorld(true)}
   if(!free)camera(v);
   const text=free?'自由視点':v.label;
   if(stamp.textContent!==text)stamp.textContent=text;
@@ -131,6 +131,15 @@ export async function viewer(host,buffer,options){
  }
  on(window,'pagehide',e=>{if(!e.persisted)dispose()});
  sync();
- return {dispose,setMotion(motion){options.motion=motion;free=false;elapsed=0;plan=sequence(motion);playing=!reduced;sync()}};
+ function setDirection(direction){
+  options.direction=direction;plan=direct(base,direction);poseDirty=true;sync();
+ }
+ function setMotion(motion,direction=options.direction){
+  options.motion=motion;free=false;elapsed=0;base=sequence(motion);playing=!reduced;setDirection(direction);
+ }
+ function seek(seconds){
+  elapsed=seconds;free=false;playing=false;poseDirty=true;vrm.springBoneManager?.reset();sync();
+ }
+ return {dispose,setMotion,setDirection,seek};
 }
 export {sample} from './sample.js';

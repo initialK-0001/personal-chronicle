@@ -1,4 +1,5 @@
 """Disposable HTTP integration test. Never read or write production data."""
+from urllib.parse import quote
 import pathlib as pl, subprocess as sp, hashlib, urllib.request as req, urllib.error, tempfile, json, os, socket, time, http.cookiejar, struct
 root=pl.Path(__file__).resolve().parents[1]
 php=os.getenv('PHP_BIN','php')
@@ -25,8 +26,9 @@ with tempfile.TemporaryDirectory() as folder:
     try:
         def client(jar=None):return req.build_opener(req.ProxyHandler({}),req.HTTPCookieProcessor(jar if jar is not None else http.cookiejar.CookieJar()))
         jar=http.cookiejar.CookieJar();admin=client(jar);public=client();csrf=''
-        def call(url,data=None,code=200,anon=False,rev=0,auth=True,raw=False):
+        def call(url,data=None,code=200,anon=False,rev=0,auth=True,raw=False,acting=None):
             headers={'Origin':origin,'X-VRM-Revision':str(rev)}
+            if acting is not None:headers['X-VRM-Acting']=quote(json.dumps(acting,ensure_ascii=False))
             if auth:headers['X-CSRF-Token']=csrf
             if isinstance(data,bytes):headers['Content-Type']='application/octet-stream'
             elif data is not None:data=json.dumps(data).encode();headers['Content-Type']='application/json'
@@ -40,7 +42,7 @@ with tempfile.TemporaryDirectory() as folder:
             except urllib.error.URLError:time.sleep(.05)
         csrf=call('/api/login',{'password':password})['csrf']
         assert '3Dモデルの管理' in call('/admin/vrm',raw=True).decode()
-        for name in ['stage.js','stage.css','viewer.js','preview.js']:assert len(call('/vrm/'+name,anon=True,raw=True))>100
+        for name in ['stage.js','stage.css','viewer.js','preview.js','direction.js']:assert len(call('/vrm/'+name,anon=True,raw=True))>100
         def create(title,work):
             return str(call('/api/admin/posts',{'title':title,'work':work,'blocks':[{'type':'paragraph','text':'説明'}],'tags':[]},201)['post']['id'])
         parent=create('作品',{'role':'work','parent':None})
@@ -55,7 +57,12 @@ with tempfile.TemporaryDirectory() as folder:
         call(path+'/upload',b'not a vrm',code=422)
         call('/api/admin/vrm/'+parent+'/upload',model(),code=404)
         m=pl.Path(os.environ['VRM_TEST_FILE']).read_bytes() if os.getenv('VRM_TEST_FILE') else model()
-        state=call(path+'/upload?color=rose&motion=wave',m)
+        cues={'face':'tired','smile':'off','wave':'off','gaze':'lift'}
+        acting={'prompt':'気だるげ。笑顔なし。\\n管理用メモ & + %','direction':cues}
+        call(path+'/upload',model(),acting='bad header',code=422)
+        call(path+'/upload',model(),acting={'prompt':'a','direction':{'voice':'x'}},code=422)
+        state=call(path+'/upload?color=rose&motion=wave',m,acting=acting)
+        assert state['draft']['prompt']==acting['prompt'] and state['draft']['direction']==cues
         assert state['draft']['hash']==hashlib.sha256(m).hexdigest()
         tail='/file?v='+state['draft']['hash']
         def verify(route,file,admin=False,full=True):
@@ -80,7 +87,7 @@ with tempfile.TemporaryDirectory() as folder:
         call(path+'/publish',{},rev=1,code=422)
         call(path+'/publish',{'confirm':True},rev=1)
         meta=call(pub,anon=True)['item']
-        assert set(meta)=={'id','color','motion','bytes'} and meta['id']!=state['draft']['hash']
+        assert meta['direction']==cues and set(meta)=={'id','color','motion','bytes','direction'} and meta['id']!=state['draft']['hash']
         view=pub+'/preview?v='+meta['id']
         call(pub+tail,anon=True,code=404)
         call(view,anon=True,code=404)
@@ -91,9 +98,13 @@ with tempfile.TemporaryDirectory() as folder:
         else:raise AssertionError('cross-origin')
         verify(view,src,False,bool(os.getenv('VRM_TEST_FILE')))
         call(path+'/save',{'color':'sky'},rev=1,code=409)
-        call(path+'/save',{'color':'sky'},rev=2)
+        for invalid in [{'prompt':'あ'*241,'direction':{}},{'prompt':'x','direction':{'face':'free-form'}},
+                        {'prompt':'x','direction':{'gaze':[]}}, {'prompt':'','direction':cues}]:
+            call(path+'/save',invalid,rev=2,code=422)
+        call(path+'/save',{'color':'sky','prompt':'元気','direction':{'face':'bright'}},rev=2)
+        assert call(pub,anon=True)['item']==meta and call(path)['draft']['prompt']=='元気'
         assert call(pub,anon=True)['item']['color']=='rose'
-        call(path+'/discard',{},rev=3)
+        assert call(path+'/discard',{},rev=3)['draft']['prompt']==acting['prompt']
         post(parent,'unpublish',2);call(view,b'x',anon=True,code=404)
         call(pub+tail,anon=True,code=404)
         post(parent,'release',3)
@@ -101,6 +112,11 @@ with tempfile.TemporaryDirectory() as folder:
         call(path+'/hide',{},rev=4);call(pub+tail,anon=True,code=404)
         call(path+tail,code=404);call(view,b'x',anon=True,code=404)
         call(path+'/publish',{'confirm':True},rev=5)
+        assert call(path+'/save',{'color':'mint'},rev=6)['draft']['direction']==cues
+        call(path+'/save',{'prompt':'','direction':{}},rev=7)
+        assert call(pub,anon=True)['item']['direction']==cues
+        call(path+'/publish',{'confirm':True},rev=8)
+        assert set(call(pub,anon=True)['item'])=={'id','color','motion','bytes'}
         post(version,'unpublish',2);call(view,b'x',anon=True,code=404);call(pub+tail,anon=True,code=404)
         print('VRMの登録・認証・公開前後・改稿・競合・非公開・親の公開範囲を確認',len(m))
     finally:

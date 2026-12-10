@@ -138,6 +138,28 @@ final class VrmShowcase {
             return $info;
         } finally {if(is_file($tmp))unlink($tmp);}
     }
+    /** Keep editor text private. Only allow known animation parameters in the public snapshot. */
+    private const DIRECTION=[
+        'face'=>['tired','cool','shy','gentle','bright','angry','sad'],
+        'smile'=>['off','on','small','end'],'speed'=>['slow','fast'],
+        'gaze'=>['lift','down','aside','front'],'amount'=>['small','still','big'],
+        'lids'=>['half'],'mouth'=>['closed'],'wave'=>['on','off'],'wink'=>['on','off'],
+        'tilt'=>['on','off'],'turn'=>['on','off'],'bow'=>['on','off']
+    ];
+    private static function acting(array $options,?array $draft):array {
+        // A legacy editor may only update the motion or background.
+        if (!array_key_exists('prompt',$options)&&!array_key_exists('direction',$options)) {
+            return array_intersect_key($draft??[],['prompt'=>true,'direction'=>true]);
+        }
+        $text=$options['prompt']??null;$cues=$options['direction']??null;
+        if (!is_string($text)||!preg_match('/\A.{0,240}\z/us',$text)||!is_array($cues)||($text===''&&$cues))
+            throw new Failure('表情と動きの指定を確認してください',422);
+        foreach ($cues as $name=>$value) {
+            if (!isset(self::DIRECTION[$name])||!in_array($value,self::DIRECTION[$name],true))
+                throw new Failure('対応していない演出です',422);
+        }
+        return ['prompt'=>$text,'direction'=>$cues];
+    }
     public function change(string $key,int $revision,string $action,array $options,$input=null):array {
         self::checkKey($key);
         if (!in_array($action,['hide','discard'],true) && !isset($this->choices()[$key])) throw new Failure('バージョンを選んでください',404);
@@ -156,9 +178,10 @@ final class VrmShowcase {
             }elseif($action==='upload'||$action==='save'){
                 $motion=$options['motion']??'auto';$color=$options['color']??'mint';
                 if(!in_array($motion,['auto','wave','turn','calm'],true)||!in_array($color,['mint','rose','sky','dusk'],true))throw new Failure('演出を確認してください');
+                $acting=self::acting($options,$s['draft']);
                 $item=$action==='upload'?$this->upload($input):$s['draft'];
                 if (!$item)throw new Failure('VRMを選んでください');
-                $s['draft']=array_replace($item,['motion'=>$motion,'color'=>$color]);
+                $s['draft']=array_replace($item,['motion'=>$motion,'color'=>$color],$acting);
             }else throw new Failure('未対応の操作です',400);
             ++$s['revision'];
             $data=Store::json($s);$tmp=tempnam($this->root,'save-');
@@ -184,7 +207,7 @@ final class VrmShowcase {
         return str_replace('</head>','<link rel="stylesheet" href="/vrm/stage.css"><script type="module" src="/vrm/stage.js"></script></head>',$html);
     }
     public static function route(Store $store,array $config,string $method,string $path):void {
-        if ($method==='GET'&&preg_match('~^/vrm/(stage\.js|stage\.css|viewer\.js|preview\.js)$~D',$path,$m)){
+        if ($method==='GET'&&preg_match('~^/vrm/(stage\.js|stage\.css|viewer\.js|preview\.js|direction\.js)$~D',$path,$m)){
             header('Content-Type: '.(str_ends_with($path,'.css')?'text/css':'text/javascript').'; charset=UTF-8');
             readfile(__DIR__.'/../ui/vrm/'.$m[1]);exit;
         }
@@ -194,7 +217,9 @@ final class VrmShowcase {
             $item=$service->released($m[1]);
             $id=$item?self::releaseId($m[1],$item,$config):null;
             if(!isset($m[2])&&$method==='GET'){
-                \respond(['item'=>$item?['id'=>$id,'bytes'=>$item['bytes'],'motion'=>$item['motion'],'color'=>$item['color']]:null]);
+                $public=$item?['id'=>$id,'bytes'=>$item['bytes'],'motion'=>$item['motion'],'color'=>$item['color']]:null;
+                if (!empty($item['direction']))$public['direction']=$item['direction'];
+                \respond(['item'=>$public]);
             }
             if($method!=='POST'||!isset($m[2])||!$item||($_GET['v']??null)!==$id)throw new Failure('公開されていません',404);
             VrmPreview::send($service->file($item),$config['origin']);
@@ -226,7 +251,15 @@ final class VrmShowcase {
             if($rev===false||$rev<0)throw new Failure('再読み込みしてください',409);
             if($action==='upload'){
                 Media::prepareUpload();
-                $s=$service->change($key,$rev,$action,$_GET,fopen('php://input','rb'));
+                $options=array_intersect_key($_GET,['color'=>true,'motion'=>true]);
+                // Binary uploads use an encoded header so the prompt never goes in a URL.
+                if (isset($_SERVER['HTTP_X_VRM_ACTING'])) {
+                    $header=$_SERVER['HTTP_X_VRM_ACTING'];
+                    $acting=strlen($header)<=4096?json_decode(rawurldecode($header),true,4):null;
+                    if (!is_array($acting)||!isset($acting['prompt'],$acting['direction']))throw new Failure('演出を読み取れません',422);
+                    $options+=['prompt'=>$acting['prompt'],'direction'=>$acting['direction']];
+                }
+                $s=$service->change($key,$rev,$action,$options,fopen('php://input','rb'));
             } else {
                 $options=json_decode(file_get_contents('php://input',false,null,0,4097),true,8,JSON_THROW_ON_ERROR);
                 if (!is_array($options))throw new Failure('設定を確認してください');
