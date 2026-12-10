@@ -1,0 +1,53 @@
+.vs-stage,.vs-config,.vs-placeholder,.vs-admin dialog{font:15px/1.65 -apple-system,BlinkMacSystemFont,"Yu Gothic",Meiryo,sans-serif;color:#23392f;box-sizing:border-box}
+.vs-stage{width:min(100%,420px);margin:20px auto 28px;max-width:100%;text-align:left;min-width:0}
+.vs-screen{--top:#e9f7f2;--base:#b8ddcf;--accent:#216454;position:relative;isolation:isolate;overflow:hidden;aspect-ratio:9/16;border-radius:18px;background:radial-gradient(ellipse 82% 48% at 50% 44%,#fff9 0%,transparent 88%),linear-gradient(150deg,var(--top),var(--base));color:var(--accent);contain:paint}
+.vs-screen[data-color=rose]{--top:#fff3ed;--base:#edbbc9;--accent:#8f385c}
+.vs-screen[data-color=sky]{--top:#f4f7ff;--base:#a6caec;--accent:#264d83}
+.vs-screen[data-color=dusk]{--top:#252c49;--base:#605d85;--accent:#fff}
+.vs-screen::before{content:"";position:absolute;inset:12% 6% 8%;border:1px solid #ffffff9c;border-radius:999px 999px 11px 11px;background:linear-gradient(145deg,#ffffff2b,#ffffff05)}
+.vs-screen::after{content:"";position:absolute;z-index:0;bottom:3.8%;left:14%;width:72%;height:6%;background:radial-gradient(ellipse,#132b4229,transparent 71%);pointer-events:none}
+.vs-screen canvas{position:absolute;width:100%;height:100%;inset:0;z-index:1;display:block}
+.vs-shot{position:absolute;z-index:2;top:16px;left:18px;max-width:84%;font-weight:600;font-size:12px;letter-spacing:.12em;pointer-events:none;display:flex;align-items:center;gap:7px;text-shadow:0 0 4px var(--top)}
+.vs-shot::before{content:"";width:7px;height:7px;transform:rotate(45deg);background:currentColor}
+.vs-track{position:absolute;z-index:2;inset:auto 20px 14px;height:3px;background:#fff9;overflow:hidden;border-radius:3px;pointer-events:none}
+.vs-fill{display:block;height:100%;background:var(--accent);transform-origin:left;transform:scaleX(0)}
+.vs-controls{display:flex;align-items:stretch;gap:7px;margin-top:10px}
+.vs-controls button,.vs-actions button,.vs-stage .vs-start{padding:10px 8px;min-height:44px;border-radius:9px;margin:0;cursor:pointer;font-family:inherit;font-size:14px;font-weight:600;line-height:1.45;white-space:normal;letter-spacing:0}
+.vs-controls button{flex:1;background:#f3f6f5;border:1px solid #dae5e0;color:#215141}
+.vs-controls button:hover,.vs-config button:hover{filter:brightness(.95)}
+.vs-controls [data-vs-free],.vs-actions .primary,.vs-stage .vs-start{background:#17634e;border:1px solid #17634e;color:white}
+.vs-controls [data-vs-free]{flex:1.22}
+.vs-controls [data-vs-free][aria-pressed=true]{background:#133d34}
+.vs-help,.vs-note,.vs-status{font-size:13px;color:#50665d;line-height:1.65}
+.vs-help{margin-top:7px;text-align:center}
+.vs-placeholder,.vs-screen .vs-loading{display:grid;gap:14px;align-content:center;justify-items:center;text-align:center;color:var(--accent,#48675c);padding:22px}
+.vs-placeholder{min-height:340px;background:#f2f7f4;border:1px dashed #b9d1c6;border-radius:14px}
+.vs-screen .vs-loading{position:absolute;inset:0;z-index:3}
+.vs-screen .vs-loading[hidden],.vs-controls[hidden],.vs-admin [hidden]{display:none!important}
+.vs-stage .vs-start{padding-inline:18px}
+.vs-admin{background:#fbfdfc;margin:0}
+.vs-admin .masthead a{text-decoration:none}
+.vs-admin .vs-desk{display:grid;grid-template-columns:minmax(0,1fr) minmax(280px,390px);align-items:start;max-width:1000px;padding:32px 24px;margin:0 auto;gap:clamp(18px,5vw,70px)}
+.vs-config h1{font-size:24px;margin:0 0 20px;letter-spacing:.015em}
+.vs-config label{display:block;font-weight:600;font-size:14px;margin:14px 0}
+.vs-config select,.vs-config input{box-sizing:border-box;display:block;background:white;color:#22382e;width:100%;min-height:44px;font:inherit;font-size:16px;font-weight:400;padding:9px 10px;margin-top:5px;border:1px solid #c5d6ce;border-radius:8px}
+.vs-config fieldset{padding:0;margin:15px 0 0;min-width:0;border:0;border-top:1px solid #d7e3de}
+.vs-config fieldset legend{font-size:16px;font-weight:600;padding:0 10px 0 0}
+.vs-file span{font-size:12px;color:#5d7167;font-weight:400}
+.vs-actions,.vs-status{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
+.vs-status{justify-content:space-between}
+.vs-actions button{padding-inline:16px}
+.vs-admin button:disabled{opacity:.48;cursor:default}
+#vs-message{color:#145d48;font-size:14px;min-height:1.7em}
+#vs-message[data-error=true]{color:#9a3030}
+#vs-preview{min-width:0}
+#vs-preview .vs-stage{margin-top:0}
+#vs-confirm{border:0;border-radius:16px;max-width:min(430px,90vw);padding:24px}
+#vs-confirm::backdrop{background:#0d252281}
+#vs-confirm h2{font-size:20px;margin:0}
+@media(max-width:740px){.vs-admin .vs-desk{display:flex;flex-direction:column;padding:18px 16px}.vs-config,#vs-preview{width:100%}.vs-stage{width:min(100%,380px)}.vs-controls button{font-size:13px;padding:9px 4px}}
+@media(min-width:741px){.vs-stage{width:min(100%,420px,max(290px,45svh))}#vs-preview{position:sticky;top:12px}}
+
+#vs-sample,.vs-manage{display:inline-flex;align-items:center;min-height:38px;line-height:1.5;padding:5px 12px;font:inherit;font-size:14px;color:#17634e;background:#eff9f4;border:1px solid #acd4c4;border-radius:10px;cursor:pointer;text-decoration:none}
+.vs-manage{margin:4px auto}
+.trial .vs-manage{margin:0;background:transparent;color:inherit;border:0;padding:0;min-height:0;text-decoration:underline}

@@ -1,0 +1,85 @@
+"""Disposable HTTP integration test. Never read or write production data."""
+import pathlib as pl, subprocess as sp, hashlib, urllib.request as req, urllib.error, tempfile, json, os, socket, time, http.cookiejar, struct
+root=pl.Path(__file__).resolve().parents[1]
+php=os.getenv('PHP_BIN','php')
+def model(uri=False):
+    bones=['hips','spine','head']+[s+j for s in ('left','right') for j in ('UpperArm','LowerArm','Hand','UpperLeg','LowerLeg','Foot')]
+    d={'asset':{'version':'2.0'},'buffers':[{'byteLength':4}],'bufferViews':[{'buffer':0,'byteLength':4}],
+       'nodes':[{} for _ in bones],'meshes':[{'primitives':[{'attributes':{'POSITION':0}}]}],
+       'extensions':{'VRMC_vrm':{'specVersion':'1.0','humanoid':{'humanBones':{k:{'node':i} for i,k in enumerate(bones)}}}}}
+    if uri:d['images']=[{'uri':'https://invalid.example/test.png'}]
+    raw=json.dumps(d).encode()
+    raw+=b' '*(-len(raw)%4)
+    return struct.pack('<4sIII4s',b'glTF',2,len(raw)+32,len(raw),b'JSON')+raw+struct.pack('<I4sI',4,b'BIN\0',0)
+with tempfile.TemporaryDirectory() as folder:
+    d=pl.Path(folder)
+    for name in ['images','sessions']:(d/name).mkdir()
+    with socket.socket() as s:s.bind(('127.0.0.1',0));port=s.getsockname()[1]
+    host='127.0.0.1:'+str(port);origin='http://'+host
+    password=os.urandom(16).hex()
+    h=sp.check_output([php,'-r','echo password_hash(stream_get_contents(STDIN),PASSWORD_DEFAULT);'],input=password.encode()).decode()
+    cfg=dict(origin=origin,local_test=True,dsn='sqlite:'+str(d/'db'),password_hash=h,rate_secret=os.urandom(24).hex(),images=str(d/'images'),sessions=str(d/'sessions'))
+    (d/'config.json').write_text(json.dumps(cfg));env=dict(os.environ,CHRONICLE_CONFIG=str(d/'config.json'))
+    sp.run([php,str(root/'bin/setup.php')],env=env,check=True)
+    proc=sp.Popen([php,'-d','post_max_size=72M','-S',host,'-t',str(root/'public'),str(root/'public/index.php')],env=env,stdout=sp.DEVNULL,stderr=open(d/'log','w'))
+    try:
+        def client():return req.build_opener(req.ProxyHandler({}),req.HTTPCookieProcessor(http.cookiejar.CookieJar()))
+        admin=client();public=client();csrf=''
+        def call(url,data=None,code=200,anon=False,rev=0,auth=True,raw=False):
+            headers={'Origin':origin,'X-VRM-Revision':str(rev)}
+            if auth:headers['X-CSRF-Token']=csrf
+            if isinstance(data,bytes):headers['Content-Type']='application/octet-stream'
+            elif data is not None:data=json.dumps(data).encode();headers['Content-Type']='application/json'
+            try:r=(public if anon else admin).open(req.Request(origin+url,data,headers))
+            except urllib.error.HTTPError as e:r=e
+            b=r.read()
+            assert r.status==code,(url,r.status,code,b[:300])
+            return b if raw else json.loads(b)
+        for _ in range(50):
+            try:csrf=call('/api/session')['csrf'];break
+            except urllib.error.URLError:time.sleep(.05)
+        csrf=call('/api/login',{'password':password})['csrf']
+        assert '3Dモデルの管理' in call('/admin/vrm',raw=True).decode()
+        for name in ['stage.js','stage.css','viewer.js']:assert len(call('/vrm/'+name,anon=True,raw=True))>100
+        def create(title,work):
+            return str(call('/api/admin/posts',{'title':title,'work':work,'blocks':[{'type':'paragraph','text':'説明'}],'tags':[]},201)['post']['id'])
+        parent=create('作品',{'role':'work','parent':None})
+        version=create('初版',{'role':'version','parent':parent})
+        def post(i,action,rev):return call('/api/admin/posts/'+i,{'action':action,'revision':rev})
+        post(parent,'release',1)
+        path='/api/admin/vrm/'+version;pub='/api/vrm/'+version
+        assert call('/api/admin/vrm/list')['models'][0]['key']==version
+        call('/api/admin/vrm/list',anon=True,code=401)
+        call(path+'/upload',model(),auth=False,code=403)
+        call(path+'/upload',model(True),code=422)
+        call(path+'/upload',b'not a vrm',code=422)
+        call('/api/admin/vrm/'+parent+'/upload',model(),code=404)
+        m=pl.Path(os.environ['VRM_TEST_FILE']).read_bytes() if os.getenv('VRM_TEST_FILE') else model()
+        state=call(path+'/upload?color=rose&motion=wave',m)
+        assert state['draft']['hash']==hashlib.sha256(m).hexdigest()
+        tail='/file?v='+state['draft']['hash']
+        assert call(path+tail,raw=True)==m
+        call(path+tail,anon=True,code=401);call(pub+tail,anon=True,code=404)
+        call(path+'/publish',{'confirm':True},rev=1,code=409)
+        post(version,'release',1)
+        assert call(pub,anon=True)['item'] is None
+        assert '/vrm/stage.js' in call('/?post='+version,anon=True,raw=True).decode()
+        assert '/vrm/stage.js' not in call('/',anon=True,raw=True).decode()
+        call(path+'/publish',{},rev=1,code=422)
+        call(path+'/publish',{'confirm':True},rev=1)
+        assert call(pub+tail,anon=True,raw=True)==m
+        call(path+'/save',{'color':'sky'},rev=1,code=409)
+        call(path+'/save',{'color':'sky'},rev=2)
+        assert call(pub,anon=True)['item']['color']=='rose'
+        call(path+'/discard',{},rev=3)
+        post(parent,'unpublish',2)
+        call(pub+tail,anon=True,code=404)
+        post(parent,'release',3)
+        assert call(pub,anon=True)['item']['color']=='rose'
+        call(path+'/hide',{},rev=4);call(pub+tail,anon=True,code=404)
+        assert call(path+tail,raw=True)==m
+        call(path+'/publish',{'confirm':True},rev=5)
+        post(version,'unpublish',2);call(pub+tail,anon=True,code=404)
+        print('VRMの登録・認証・公開前後・改稿・競合・非公開・親の公開範囲を確認',len(m))
+    finally:
+        proc.terminate();proc.wait()
