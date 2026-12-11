@@ -117,8 +117,10 @@ async function desk(){
  const prompt=get('prompt'),result=get('result'),chips=get('examples');
  let direction={};
  const palette=get('color');
- const background=palette.elements.namedItem('background');
- const settings=()=>({motion:get('motion').value,color:background.value});
+ // A fieldset's named collection can keep reporting the initial radio in Chrome.
+ const colors=Array.from(palette.querySelectorAll('input[name="background"]'));
+ const currentColor=()=>colors.find(input=>input.checked)?.value??'mint';
+ const settings=()=>({motion:get('motion').value,color:currentColor()});
  // Keep camera tracking independent of example buttons and prompt edits.
  const previewDirection=()=>({...direction,eyeContact:contact.checked});
  const unsaved=()=>!demo&&(!!input.files.length||!!(state?.draft&&(
@@ -185,7 +187,9 @@ async function desk(){
  }
  async function display(s){
   state=s;input.value='';showState();clear();
-  get('motion').value=s?.draft?.motion||'auto';background.value=s?.draft?.color||'mint';
+  get('motion').value=s?.draft?.motion||'auto';
+  const selected=colors.find(input=>input.value===s?.draft?.color)??colors[0];
+  selected.checked=true;
   contact.checked=s?.draft?.eyeContact===true;
   prompt.value=s?.draft?.prompt??'';direction=s?.draft?.direction??{};feedback();
   if(s?.draft){
@@ -234,7 +238,7 @@ async function desk(){
   await preview(()=>file.arrayBuffer());
  };
  get('motion').onchange=()=>{stage.motion(settings().motion,previewDirection());lock()};
- palette.onchange=()=>{stage.color(background.value);lock()};
+ palette.onchange=()=>{stage.color(currentColor());lock()};
  const change=async(action,confirm=false)=>{
   const file=action==='upload'?input.files[0]:null;
   const acting={prompt:prompt.value,direction,eyeContact:contact.checked};
