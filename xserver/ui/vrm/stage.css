@@ -1,9 +1,31 @@
 .vs-stage,.vs-config,.vs-placeholder,.vs-admin dialog{font:15px/1.65 -apple-system,BlinkMacSystemFont,"Yu Gothic",Meiryo,sans-serif;color:#23392f;box-sizing:border-box}
 .vs-stage{width:min(100%,420px);margin:20px auto 28px;max-width:100%;text-align:left;min-width:0}
-.vs-screen{--top:#e9f7f2;--base:#b8ddcf;--accent:#216454;position:relative;isolation:isolate;overflow:hidden;aspect-ratio:9/16;border-radius:18px;background:radial-gradient(ellipse 82% 48% at 50% 44%,#fff9 0%,transparent 88%),linear-gradient(150deg,var(--top),var(--base));color:var(--accent);contain:paint}
-.vs-screen[data-color=rose]{--top:#fff3ed;--base:#edbbc9;--accent:#8f385c}
-.vs-screen[data-color=sky]{--top:#f4f7ff;--base:#a6caec;--accent:#264d83}
-.vs-screen[data-color=dusk]{--top:#252c49;--base:#605d85;--accent:#fff}
+/* プレビュー、公開画面、色見本で同じ配色を使う。 */
+.vs-screen,.vs-palette input[value=mint]{--top:#e9f7f2;--base:#b8ddcf;--accent:#216454}
+.vs-screen[data-color=sky],.vs-palette input[value=sky]{--top:#f4f7ff;--base:#a6caec;--accent:#264d83}
+.vs-screen[data-color=lilac],.vs-palette input[value=lilac]{--top:#f8f4ff;--base:#c3afe9;--accent:#553580}
+.vs-screen[data-color=rose],.vs-palette input[value=rose]{--top:#fff3ed;--base:#edbbc9;--accent:#8f385c}
+.vs-screen[data-color=peach],.vs-palette input[value=peach]{--top:#fff5e9;--base:#f7b28c;--accent:#803e25}
+.vs-screen[data-color=lemon],.vs-palette input[value=lemon]{--top:#fffef1;--base:#f5de74;--accent:#614b07}
+.vs-screen[data-color=lime],.vs-palette input[value=lime]{--top:#f7fbe4;--base:#b0d489;--accent:#355416}
+.vs-screen[data-color=soda],.vs-palette input[value=soda]{--top:#ecffff;--base:#72d6df;--accent:#00535d}
+.vs-screen[data-color=coral],.vs-palette input[value=coral]{--top:#fff0e9;--base:#f78388;--accent:#772237}
+.vs-screen[data-color=sand],.vs-palette input[value=sand]{--top:#fff9ee;--base:#d6b78f;--accent:#63472a}
+.vs-screen[data-color=pine],.vs-palette input[value=pine]{--top:#0d302d;--base:#266255;--accent:#ffffff}
+.vs-screen[data-color=marine],.vs-palette input[value=marine]{--top:#071a35;--base:#174873;--accent:#ffffff}
+.vs-screen[data-color=dusk],.vs-palette input[value=dusk]{--top:#252c49;--base:#605d85;--accent:#ffffff}
+.vs-screen[data-color=plum],.vs-palette input[value=plum]{--top:#291837;--base:#693f76;--accent:#ffffff}
+.vs-screen[data-color=wine],.vs-palette input[value=wine]{--top:#3b1923;--base:#7b3943;--accent:#ffffff}
+.vs-screen[data-color=white],.vs-palette input[value=white]{--top:#ffffff;--base:#ffffff;--accent:#33433e}
+.vs-screen[data-color=ivory],.vs-palette input[value=ivory]{--top:#fffdf5;--base:#ede4cf;--accent:#5e4a2c}
+.vs-screen[data-color=silver],.vs-palette input[value=silver]{--top:#f4f7fa;--base:#adb6c1;--accent:#30425b}
+.vs-screen[data-color=charcoal],.vs-palette input[value=charcoal]{--top:#20252d;--base:#45484f;--accent:#ffffff}
+.vs-screen[data-color=black],.vs-palette input[value=black]{--top:#000000;--base:#000000;--accent:#ffffff}
+.vs-screen{position:relative;isolation:isolate;overflow:hidden;aspect-ratio:9/16;border-radius:18px;background:radial-gradient(ellipse 82% 48% at 50% 44%,#fff9 0%,transparent 88%),linear-gradient(150deg,var(--top),var(--base));color:var(--accent);contain:paint}
+.vs-screen:is([data-color=white],[data-color=black]){background:var(--base)}
+.vs-screen:is([data-color=white],[data-color=black])::before,.vs-screen:is([data-color=white],[data-color=black])::after{display:none}
+.vs-screen[data-color=white] .vs-track{background:#ced8d4}
+.vs-screen:is([data-color=dusk],[data-color=wine],[data-color=plum],[data-color=pine],[data-color=marine],[data-color=charcoal],[data-color=black]) .vs-track{background:#ffffff47}
 .vs-screen::before{content:"";position:absolute;inset:12% 6% 8%;border:1px solid #ffffff9c;border-radius:999px 999px 11px 11px;background:linear-gradient(145deg,#ffffff2b,#ffffff05)}
 .vs-screen::after{content:"";position:absolute;z-index:0;bottom:3.8%;left:14%;width:72%;height:6%;background:radial-gradient(ellipse,#132b4229,transparent 71%);pointer-events:none}
 .vs-screen canvas{position:absolute;width:100%;height:100%;inset:0;z-index:1;display:block}
@@ -33,6 +55,20 @@
 .vs-config select,.vs-config input{box-sizing:border-box;display:block;background:white;color:#22382e;width:100%;min-height:44px;font:inherit;font-size:16px;font-weight:400;padding:9px 10px;margin-top:5px;border:1px solid #c5d6ce;border-radius:8px}
 .vs-config fieldset{padding:0;margin:15px 0 0;min-width:0;border:0;border-top:1px solid #d7e3de}
 .vs-config fieldset legend{font-size:16px;font-weight:600;padding:0 10px 0 0}
+
+/* ラジオボタン本体を色見本として表示。選択中は枠とチェックで区別する。 */
+.vs-config #vs-color{margin:16px 0 20px;border:0}
+.vs-config #vs-color legend{font-size:14px;padding:0}
+.vs-palette{display:grid;grid-template-columns:repeat(5,minmax(0,1fr));gap:10px;padding:10px 3px 0}
+.vs-config .vs-palette label{margin:0;text-align:center;cursor:pointer;font-size:13px;font-weight:400;line-height:1.5}
+.vs-palette input[type=radio]{appearance:none;position:relative;display:block;width:100%;height:31px;min-height:0;margin:0 0 5px;padding:0;border:1px solid #18352c30;border-radius:8px;background:linear-gradient(140deg,var(--top),var(--base) 85%);cursor:inherit}
+.vs-palette input:checked{outline:2px solid #13654d;outline-offset:1px}
+.vs-palette input:checked::after{content:"";position:absolute;top:42%;left:50%;width:6px;height:12px;border:solid var(--accent);border-width:0 2px 2px 0;transform:translate(-50%,-50%) rotate(45deg)}
+.vs-palette input:checked+span{font-weight:700;color:#135941}
+.vs-palette input:focus-visible{outline:3px dashed #144cb0;outline-offset:2px}
+.vs-palette input:disabled,.vs-palette input:disabled+span{opacity:.55;cursor:default}
+@media(max-width:379px){.vs-palette{grid-template-columns:repeat(4,minmax(0,1fr))}}
+@media(forced-colors:active){.vs-palette input[type=radio]{appearance:auto}.vs-palette input:checked::after{display:none}}
 .vs-file span{font-size:12px;color:#5d7167;font-weight:400}
 .vs-actions,.vs-status{display:flex;gap:10px;flex-wrap:wrap;align-items:center}
 .vs-status{justify-content:space-between}

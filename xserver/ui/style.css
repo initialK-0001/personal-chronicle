@@ -157,6 +157,14 @@ header .brand,.mainnav button{background:transparent}.mainnav button[aria-presse
   main > :not(#feed) { margin-inline: var(--reading-inset); }
   #feed .timeline-post { padding-inline: var(--reading-inset); }
 
+  /* 公開一覧では短文、通常記事、キャラクター紹介の文字組みをそろえる。 */
+  #feed .timeline-post .timeline-content { font-size: 16px; line-height: 1.9; }
+  #feed .timeline-post h2 { font-size: 22px; line-height: 1.5; }
+  #feed .timeline-post .postmeta { font-size: 12px; }
+  @media (max-width: 600px) {
+    #feed .timeline-post h2 { font-size: 17px; }
+  }
+
   /* 紹介文は画像付き記事の行数制限を受けず、画像は末尾に並べる。 */
   #feed .character-intro { gap: 12px; }
   #feed .character-intro .timeline-content a {

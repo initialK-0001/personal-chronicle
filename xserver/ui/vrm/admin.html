@@ -44,10 +44,31 @@
     <input id="vs-contact" type="checkbox" role="switch" aria-label="カメラに目線を向ける" aria-describedby="vs-contact-help">
     <span class="vs-contact-track" aria-hidden="true"></span>
    </label>
-   <label>背景<select id="vs-color">
-    <option value="mint">ミント</option><option value="rose">桜色</option>
-    <option value="sky">空色</option><option value="dusk">夜空</option>
-   </select></label>
+   <fieldset id="vs-color">
+    <legend>背景色</legend>
+    <div class="vs-palette">
+     <label><input type="radio" name="background" value="mint" checked><span>ミント</span></label>
+     <label><input type="radio" name="background" value="sky"><span>空色</span></label>
+     <label><input type="radio" name="background" value="lilac"><span>藤色</span></label>
+     <label><input type="radio" name="background" value="rose"><span>桜色</span></label>
+     <label><input type="radio" name="background" value="peach"><span>杏色</span></label>
+     <label><input type="radio" name="background" value="lemon"><span>レモン</span></label>
+     <label><input type="radio" name="background" value="lime"><span>若草</span></label>
+     <label><input type="radio" name="background" value="soda"><span>ラムネ</span></label>
+     <label><input type="radio" name="background" value="coral"><span>珊瑚</span></label>
+     <label><input type="radio" name="background" value="sand"><span>砂色</span></label>
+     <label><input type="radio" name="background" value="pine"><span>深緑</span></label>
+     <label><input type="radio" name="background" value="marine"><span>深海</span></label>
+     <label><input type="radio" name="background" value="dusk"><span>夜空</span></label>
+     <label><input type="radio" name="background" value="plum"><span>ぶどう</span></label>
+     <label><input type="radio" name="background" value="wine"><span>ワイン</span></label>
+     <label><input type="radio" name="background" value="white"><span>白</span></label>
+     <label><input type="radio" name="background" value="ivory"><span>生成り</span></label>
+     <label><input type="radio" name="background" value="silver"><span>銀色</span></label>
+     <label><input type="radio" name="background" value="charcoal"><span>墨色</span></label>
+     <label><input type="radio" name="background" value="black"><span>黒</span></label>
+    </div>
+   </fieldset>
    <div class="vs-actions"><button id="vs-save" class="primary">下書きに保存</button><button id="vs-discard">変更を取り消す</button></div>
    <p class="vs-note">ファイルを選ぶとこの端末で試せます。保存後は公開時と同じ保護プレビューに切り替わります。下書きの保存だけでは公開されません。</p>
    <div class="vs-actions"><button class="primary" id="vs-publish">3D表示を公開</button><button id="vs-hide">公開を停止</button></div>

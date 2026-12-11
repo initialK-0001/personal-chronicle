@@ -1,5 +1,6 @@
 """Disposable HTTP integration test. Never read or write production data."""
 from urllib.parse import quote
+import re
 import pathlib as pl, subprocess as sp, hashlib, urllib.request as req, urllib.error, tempfile, json, os, socket, time, http.cookiejar, struct
 root=pl.Path(__file__).resolve().parents[1]
 php=os.getenv('PHP_BIN','php')
@@ -41,7 +42,13 @@ with tempfile.TemporaryDirectory() as folder:
             try:csrf=call('/api/session')['csrf'];break
             except urllib.error.URLError:time.sleep(.05)
         csrf=call('/api/login',{'password':password})['csrf']
-        assert '3Dモデルの管理' in call('/admin/vrm',raw=True).decode()
+        desk=call('/admin/vrm',raw=True).decode()
+        assert '3Dモデルの管理' in desk
+        colors=re.findall(r'name="background" value="([a-z]+)"',desk)
+        assert len(set(colors))==len(colors)==20 and {'mint','rose','sky','dusk'}<=set(colors)
+        paint=call('/vrm/stage.css',anon=True,raw=True).decode()
+        assert all(f'.vs-palette input[value={c}]' in paint for c in colors)
+        assert all(f'.vs-screen[data-color={c}]' in paint for c in colors if c!='mint')
         for name in ['stage.js','stage.css','viewer.js','preview.js','direction.js']:assert len(call('/vrm/'+name,anon=True,raw=True))>100
         def create(title,work):
             return str(call('/api/admin/posts',{'title':title,'work':work,'blocks':[{'type':'paragraph','text':'説明'}],'tags':[]},201)['post']['id'])
@@ -129,6 +136,19 @@ with tempfile.TemporaryDirectory() as folder:
         call(path+'/publish',{'confirm':True},rev=10)
         assert call(pub,anon=True)['item']['eyeContact'] is True
         assert 'direction' not in call(pub,anon=True)['item']
+        # Saving a background alone must not change the release until publish.
+        rev=11
+        call(path+'/save',{'color':'unknown'},rev=rev,code=400)
+        call(path+'/upload?color=unknown',m,rev=rev,code=400)
+        for color in colors:
+            before=call(pub,anon=True)['item']
+            draft=call(path+'/save',{'color':color},rev=rev)['draft']
+            assert draft['color']==color and draft['eyeContact'] is True
+            assert call(path)['draft']['color']==color and call(pub,anon=True)['item']==before
+            call(path+'/publish',{'confirm':True},rev=rev+1)
+            assert call(pub,anon=True)['item']=={**before,'color':color}
+            rev+=2
+        print('背景色を全色保存・再取得・公開し、未定義色の拒否を確認',len(colors))
         post(version,'unpublish',2);call(view,b'x',anon=True,code=404);call(pub+tail,anon=True,code=404)
         print('VRMの登録・認証・公開前後・改稿・競合・非公開・親の公開範囲を確認',len(m))
     finally:

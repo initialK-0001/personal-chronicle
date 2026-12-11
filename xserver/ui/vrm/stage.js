@@ -116,7 +116,9 @@ async function desk(){
  const contact=get('contact');
  const prompt=get('prompt'),result=get('result'),chips=get('examples');
  let direction={};
- const settings=()=>({motion:get('motion').value,color:get('color').value});
+ const palette=get('color');
+ const background=palette.elements.namedItem('background');
+ const settings=()=>({motion:get('motion').value,color:background.value});
  // Keep camera tracking independent of example buttons and prompt edits.
  const previewDirection=()=>({...direction,eyeContact:contact.checked});
  const unsaved=()=>!demo&&(!!input.files.length||!!(state?.draft&&(
@@ -183,7 +185,7 @@ async function desk(){
  }
  async function display(s){
   state=s;input.value='';showState();clear();
-  get('motion').value=s?.draft?.motion||'auto';get('color').value=s?.draft?.color||'mint';
+  get('motion').value=s?.draft?.motion||'auto';background.value=s?.draft?.color||'mint';
   contact.checked=s?.draft?.eyeContact===true;
   prompt.value=s?.draft?.prompt??'';direction=s?.draft?.direction??{};feedback();
   if(s?.draft){
@@ -232,7 +234,7 @@ async function desk(){
   await preview(()=>file.arrayBuffer());
  };
  get('motion').onchange=()=>{stage.motion(settings().motion,previewDirection());lock()};
- get('color').onchange=()=>{stage.color(settings().color);lock()};
+ palette.onchange=()=>{stage.color(background.value);lock()};
  const change=async(action,confirm=false)=>{
   const file=action==='upload'?input.files[0]:null;
   const acting={prompt:prompt.value,direction,eyeContact:contact.checked};

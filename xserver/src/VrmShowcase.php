@@ -8,6 +8,12 @@ if(is_file(__DIR__.'/VroidTimeline.php'))require_once __DIR__.'/VroidTimeline.ph
 /** VRM files live outside the document root. Each version has its own draft and release. */
 final class VrmShowcase {
     public const LIMIT=64*1024*1024;
+    private const BACKGROUNDS=[
+        'mint','sky','lilac','rose','peach',
+        'lemon','lime','soda','coral','sand',
+        'pine','marine','dusk','plum','wine',
+        'white','ivory','silver','charcoal','black',
+    ];
     private const KEY='(?:[1-9][0-9]{0,17}|hub-[1-9][0-9]{0,17}-model-[1-9][0-9]{0,19})';
     private string $root;
     public function __construct(private Store $store, array $config) {
@@ -177,7 +183,7 @@ final class VrmShowcase {
                 $s['live']=$s['draft'];
             }elseif($action==='upload'||$action==='save'){
                 $motion=$options['motion']??'auto';$color=$options['color']??'mint';
-                if(!in_array($motion,['auto','wave','turn','calm'],true)||!in_array($color,['mint','rose','sky','dusk'],true))throw new Failure('演出を確認してください');
+                if(!in_array($motion,['auto','wave','turn','calm'],true)||!in_array($color,self::BACKGROUNDS,true))throw new Failure('演出を確認してください');
                 $acting=self::acting($options,$s['draft']);
                 $contact=array_key_exists('eyeContact',$options)?$options['eyeContact']:($s['draft']['eyeContact']??false);
                 if(!is_bool($contact))throw new Failure('目線の指定を確認してください',422);
