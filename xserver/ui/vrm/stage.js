@@ -123,7 +123,7 @@ async function desk(){
   !!state.draft.eyeContact!==contact.checked||(state.draft.prompt??'')!==prompt.value||Object.entries(settings()).some(([k,v])=>state.draft[k]!==v))));
  function feedback(){
   get('contact-help').textContent=contact.checked?
-   'オン　顔の向きを残しながら、目でカメラを追います。':
+   'オン　VRMビューアと同じ強さ（200％）でカメラを追います。':
    'オフ　カメラを追わず、しぐさに合わせて視線を動かします。';
   const summary=describe(direction);
   result.dataset.unknown=String(!summary&&!!prompt.value.trim());

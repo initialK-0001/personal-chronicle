@@ -16,7 +16,7 @@ export async function viewer(host,buffer,options){
  const scene=new T.Scene();
  scene.add(vrm.scene);
  vrm.scene.traverse(o=>{if(o.isMesh)o.frustumCulled=false});
- const drive=poseDriver(vrm),aim=gazeDriver(vrm);
+ const drive=poseDriver(vrm),updateModel=gazeDriver(vrm);
  let base=sequence(options.motion),plan=direct(base,options.direction);
  let contact=options.direction?.eyeContact??options.eyeContact??false;
  drive(0,plan);vrm.update(0);vrm.scene.updateMatrixWorld(true);
@@ -121,8 +121,7 @@ export async function viewer(host,buffer,options){
   if(free)orbit.update();
   drive(s,plan,v.yaw,free);
   if(!free)camera(v);
-  aim(cam.position,contact);
-  vrm.update(dt);vrm.scene.updateMatrixWorld(true);
+  updateModel(cam,contact,dt);
   const text=free?'自由視点':v.label;
   if(stamp.textContent!==text)stamp.textContent=text;
   bar.style.transform='scaleX('+(free?0:s/duration)+')';

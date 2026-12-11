@@ -179,38 +179,81 @@ test('左右に荷重を移し、両足の接地とループ境界を保ち、�
   assert.ok(point('hips').distanceTo(rest)<1e-6);
  }
 });
-test('カメラ目線は左右と高さに追従し、オフ・背面・繰り返しでも角度が残らない',()=>{
- for(const version of ['0','1']){
-  const head=new Object3D(),leftEye=new Object3D(),rightEye=new Object3D();
-  head.add(leftEye,rightEye);
-  const nodes={head,leftEye,rightEye},sign=version==='0'?-1:1;
-  if(sign<0){const scene=new Object3D();scene.rotation.y=Math.PI;scene.add(head)}
-  const track=gazeDriver({meta:{metaVersion:version},humanoid:{getNormalizedBoneNode:k=>nodes[k]}});
-  const target=new Vector3(.4,.28,1.1);
-  const pose=()=>{for(const b of Object.values(nodes))b.quaternion.identity()};
-  track(target,false);assert.equal(leftEye.rotation.y,0);
+// Use distinct normalized and raw bones so that an incorrect update order
+// cannot silently overwrite the camera gaze without failing these tests.
+function gazeRig(mode='bone',version='1'){
+ const scene=new Object3D(),head=new Object3D(),bones={head},raw={head};
+ scene.add(head);
+ if(mode==='bone'){
+  for(const k of ['leftEye','rightEye']){
+   const x=k==='leftEye'?.035:-.035;
+   for(const set of [bones,raw]){
+    const eye=set[k]=new Object3D();eye.position.set(x,0,0);head.add(eye);
+   }
+  }
+ }
+ const humanoid={
+  getNormalizedBoneNode:k=>bones[k]??null,getRawBoneNode:k=>raw[k]??null,
+  update(){for(const k of ['leftEye','rightEye'])if(raw[k])raw[k].quaternion.copy(bones[k].quaternion)}
+ };
+ const vrm={meta:{metaVersion:version},scene,humanoid},camera=new Object3D();
+ const setCamera=(yaw,pitch=0)=>{
+  camera.position.set(Math.sin(yaw)*Math.cos(pitch),Math.sin(pitch),Math.cos(yaw)*Math.cos(pitch));
+  head.quaternion.identity();
+ };
+ return {vrm,camera,bones,raw,setCamera};
+}
+test('200％を入力角に掛けてから左右別・上下別に変換し、再適用や解除でも姿勢を維持',()=>{
+ const {vrm,camera,bones,raw,setCamera}=gazeRig();
+ const update=gazeDriver(vrm);
+ const a=vrm.lookAt.applier;
+ a.rangeMapHorizontalInner.outputScale=8;a.rangeMapHorizontalOuter.outputScale=12;
+ a.rangeMapVerticalUp.outputScale=14;a.rangeMapVerticalDown.outputScale=10;
+ const check=(value,expected)=>assert.ok(Math.abs(value-expected)<1e-6,value+' / '+expected);
+ bones.leftEye.rotation.y=.07;
+ for(const sign of [1,-1]){
   for(let i=0;i<20;i++){
-   pose();track(target,true);
-   const ray=new Vector3(0,0,sign).applyQuaternion(leftEye.quaternion).applyQuaternion(head.quaternion);
-   if(sign<0)ray.applyQuaternion(head.parent.quaternion);
-   assert.ok(ray.angleTo(target)<.01);
+   setCamera(.10*sign,.02*sign);update(camera,true);
+   const left=raw.leftEye.rotation.setFromQuaternion(raw.leftEye.quaternion,'YXZ');
+   const right=raw.rightEye.rotation.setFromQuaternion(raw.rightEye.quaternion,'YXZ');
+   check(left.y,.10*sign*2*(sign>0?12:8)/90);
+   check(right.y,.10*sign*2*(sign>0?8:12)/90);
+   check(left.x,-.02*sign*2*(sign>0?14:10)/90);
+   check(bones.leftEye.rotation.y,.07);
   }
-  pose();track(new Vector3(-.2,0,1),true);assert.ok(rightEye.rotation.y<0);
-  pose();track(new Vector3(.1,0,-2),true);assert.ok(Math.abs(head.rotation.y)+Math.abs(leftEye.rotation.y)<1e-7);
-  pose();track(target,false);assert.equal(rightEye.rotation.y,0);
  }
+ setCamera(.1);update(camera,false);check(raw.leftEye.rotation.y,.07);
+ setCamera(Math.PI);update(camera,true);check(raw.leftEye.rotation.y,.07);check(bones.head.rotation.y,0);
 });
-test('VRMの視線変換を利用し、表情式の目線を解除、目がないモデルは頭で追う',()=>{
- for(const type of ['expression','bone','none']){
-  const head=new Object3D(),calls=[],eye=new Object3D();
-  const vrm={humanoid:{getNormalizedBoneNode:k=>k==='head'?head:type==='bone'?eye:null}};
-  if(type!=='none')vrm.lookAt={applier:{constructor:{type},applyYawPitch:(x,y)=>calls.push([x,y])}};
-  const track=gazeDriver(vrm),at=new Vector3(.09,.04,1);
-  track(at,true);track(at,false);
-  if(type==='none')assert.ok(head.rotation.y>0);
-  else{
-   assert.ok(calls[0][0]>0&&calls[0][1]<0);
-   if(type==='expression')assert.deepEqual(calls.at(-1),[0,0]);
-  }
- }
+test('200％でも視線の上限を守り、表情式の目線をオフに戻すと元の値を復元',()=>{
+ const {vrm,camera,setCamera}=gazeRig('expression');
+ const values={lookLeft:.13,lookRight:0,lookUp:0,lookDown:.21};
+ const initial={...values},map={inputMaxValue:8,outputScale:1};
+ vrm.expressionManager={getValue:k=>values[k],setValue:(k,v)=>values[k]=v,update(){}};
+ vrm.lookAt={offsetFromHeadBone:new Vector3(),update(){},applier:{
+  rangeMapHorizontalOuter:map,rangeMapVerticalUp:map,rangeMapVerticalDown:map}};
+ const update=gazeDriver(vrm);
+ setCamera(.12,.02);update(camera,true);
+ assert.equal(values.lookLeft,1);assert.equal(values.lookRight,0);
+ assert.ok(Math.abs(values.lookUp-2*.02*180/Math.PI/8)<1e-6);assert.equal(values.lookDown,0);
+ update(camera,false);assert.deepEqual(values,initial);
+});
+test('VRM 0.xは標準処理に200％を渡し、正規化された眼の姿勢を保存する',()=>{
+ const {vrm,camera,bones,setCamera}=gazeRig('bone','0');
+ const update=gazeDriver(vrm);
+ // VRM0 face front is -Z; rotate the scene as VRMUtils.rotateVRM0 does.
+ vrm.lookAt.faceFront.set(0,0,-1);
+ vrm.lookAt.applier.faceFront.set(0,0,-1);
+ vrm.scene.rotation.y=Math.PI;
+ bones.rightEye.rotation.y=-.05;
+ setCamera(.10);update(camera,true);
+ assert.ok(Math.abs(vrm.lookAt.yaw-.20*180/Math.PI)<1e-6);
+ assert.ok(Math.abs(bones.rightEye.rotation.y+.05)<1e-6);
+ update(camera,false);assert.ok(Math.abs(vrm.humanoid.getRawBoneNode('rightEye').rotation.y+.05)<1e-6);
+});
+test('目線非対応のモデルは顔だけで追従し、背後は追わない',()=>{
+ const {vrm,camera,bones,setCamera}=gazeRig('none');
+ const update=gazeDriver(vrm);
+ setCamera(-.18);update(camera,true);assert.ok(bones.head.rotation.y<-.15);
+ setCamera(Math.PI);update(camera,true);assert.equal(bones.head.rotation.y,0);
 });

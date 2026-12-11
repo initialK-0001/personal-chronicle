@@ -1,4 +1,5 @@
 import {Vector3,Quaternion,Euler,Matrix4,MathUtils} from 'three';
+import {ensureGaze,setCameraGazeStrength,setCameraGaze,updateCameraGaze} from './gaze.js';
 const {clamp,lerp}=MathUtils;
 const tau=Math.PI*2;
 const eased=t=>{t=clamp(t,0,1);return t*t*(3-2*t)};
@@ -195,47 +196,44 @@ export function poseDriver(vrm){
  };
 }
 
-// Run after posing, before vrm.update(). The caller reapplies the base pose
-// even on a paused orbit frame so head/eye corrections never accumulate.
+// Keep the presentation pose separate from the VRM viewer's eye solver.
+// Bind before posing. The solver stores each model's original head/eye axes.
 export function gazeDriver(vrm){
  const get=name=>vrm.humanoid.getNormalizedBoneNode(name);
  const head=get('head'),eyes=[get('leftEye'),get('rightEye')].filter(Boolean);
  const facing=vrm.meta?.metaVersion==='0'?-1:1;
  const position=new Vector3(),delta=new Vector3(),inv=new Quaternion(),turn=new Quaternion(),angles=new Euler();
- const applier=vrm.lookAt?.applier;
- const viaExpression=applier?.constructor.type==='expression';
- const hasEyes=viaExpression||eyes.length>0;
- const aim=target=>{
+ const supported=ensureGaze(vrm);
+ if(supported)setCameraGazeStrength(vrm,200);
+ let tracking=false;
+ function guideHead(camera){
+  if(!head)return false;
   if(eyes.length===2)eyes[0].getWorldPosition(position).lerp(eyes[1].getWorldPosition(delta),.5);
   else head.getWorldPosition(position);
-  delta.copy(target).sub(position).applyQuaternion(head.getWorldQuaternion(inv).invert());
+  camera.getWorldPosition(delta).sub(position).applyQuaternion(head.getWorldQuaternion(inv).invert());
   const yaw=Math.atan2(delta.x*facing,delta.z*facing);
   const pitch=Math.atan2(-delta.y,Math.hypot(delta.x,delta.z));
-  return {yaw,pitch};
- };
- let wasTracking=false;
- return (target,active)=>{
-  if(!active||!head){
-   if(wasTracking&&viaExpression)applier.applyYawPitch(0,0);
-   wasTracking=false;return;
-  }
-  wasTracking=true;
-  const {yaw,pitch}=aim(target);
-  // Ease out before a profile or overhead view. Never follow behind the back.
+  // Retain the sideways gesture. Raise a lowered chin enough for the pupils
+  // to remain visible below the upper lids, even at the peak of a sigh.
   const strength=(1-ramp(Math.abs(yaw),.80,1.48))*(1-ramp(Math.abs(pitch),.58,1.28));
+  if(strength<=0)return false;
   const guide=(a,limit,max)=>clamp(a-clamp(a,-limit,limit),-max,max)*strength;
-  const x=guide(pitch,hasEyes?.135:0,.22),y=guide(yaw,hasEyes?.145:0,.60);
+  const x=guide(pitch,supported?.03:0,.43),y=guide(yaw,supported?.19:0,.60);
   head.quaternion.multiply(turn.setFromEuler(angles.set(x*facing,y,0,'YXZ')));
-  if(!hasEyes)return;
-  const residual=aim(target);
-  const ex=clamp(residual.pitch,-.18,.15)*strength;
-  const ey=clamp(residual.yaw,-.19,.19)*strength;
-  if(applier){
-   // VRoid eyes often slide a texture on a shallow surface. Convert the
-   // viewing angle through the model's own range maps before rotating.
-   applier.applyYawPitch(MathUtils.radToDeg(ey),MathUtils.radToDeg(ex));
-  }else{
-   for(const eye of eyes)eye.rotation.set(ex*facing,ey,0,'YXZ');
-  }
+  return supported;
+ }
+ return (camera,active,dt=0)=>{
+  const next=!!active&&guideHead(camera);
+  // Transfer pose first. A later vrm.update() would overwrite raw eye bones.
+  vrm.humanoid.update();
+  vrm.nodeConstraintManager?.update();
+  vrm.springBoneManager?.update(dt);
+  if(tracking!==next){
+   setCameraGaze(vrm,camera,next);
+   tracking=next;
+  }else if(tracking)updateCameraGaze(vrm,camera,dt);
+  vrm.expressionManager?.update();
+  vrm.materials?.forEach(material=>material.update?.(dt));
+  vrm.scene.updateMatrixWorld(true);
  };
 }
