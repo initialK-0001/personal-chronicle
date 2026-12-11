@@ -113,12 +113,18 @@ async function desk(){
  let demo=false,state=null,key='',token='',busy=false,previewReady=false,seq=0;
  const note=(text,error=false)=>{notice.dataset.error=String(error);notice.textContent=text};
  const {examples,interpret,describe}=await import('/vrm/direction.js');
+ const contact=get('contact');
  const prompt=get('prompt'),result=get('result'),chips=get('examples');
  let direction={};
  const settings=()=>({motion:get('motion').value,color:get('color').value});
+ // Keep camera tracking independent of example buttons and prompt edits.
+ const previewDirection=()=>({...direction,eyeContact:contact.checked});
  const unsaved=()=>!demo&&(!!input.files.length||!!(state?.draft&&(
-  (state.draft.prompt??'')!==prompt.value||Object.entries(settings()).some(([k,v])=>state.draft[k]!==v))));
+  !!state.draft.eyeContact!==contact.checked||(state.draft.prompt??'')!==prompt.value||Object.entries(settings()).some(([k,v])=>state.draft[k]!==v))));
  function feedback(){
+  get('contact-help').textContent=contact.checked?
+   'オン　顔の向きを残しながら、目でカメラを追います。':
+   'オフ　カメラを追わず、しぐさに合わせて視線を動かします。';
   const summary=describe(direction);
   result.dataset.unknown=String(!summary&&!!prompt.value.trim());
   result.textContent=summary?'反映する指定　'+summary:prompt.value.trim()?
@@ -130,13 +136,14 @@ async function desk(){
   }
  }
  function edit(){
-  direction=interpret(prompt.value);feedback();stage.direction(direction);lock();
+  direction=interpret(prompt.value);feedback();stage.direction(previewDirection());lock();
  }
  for(const [label,text] of Object.entries({...examples,'クリア':''})){
   const button=document.createElement('button');button.type='button';button.textContent=label;button.dataset.example=text;
   button.onclick=()=>{prompt.value=text;edit()};
   chips.append(button);
  }
+ contact.onchange=()=>{feedback();stage.direction(previewDirection());lock()};
  prompt.oninput=e=>{if(!e.isComposing)edit()};
  prompt.oncompositionend=edit;
  for(const button of get('seek').querySelectorAll('button')){
@@ -167,16 +174,17 @@ async function desk(){
  async function preview(source){
   const own=++seq;
   previewReady=false;lock();get('preview').replaceChildren(stage.root);
-  const ready=await stage.start(source,{...settings(),direction});
+  const ready=await stage.start(source,{...settings(),direction:previewDirection()});
   if(own!==seq)return;
   previewReady=ready;
-  if(ready){stage.color(settings().color);stage.motion(settings().motion,direction)}
+  if(ready){stage.color(settings().color);stage.motion(settings().motion,previewDirection())}
   else note('プレビューを読み込めませんでした　ファイルと端末の3D対応をご確認ください',true);
   lock();
  }
  async function display(s){
   state=s;input.value='';showState();clear();
   get('motion').value=s?.draft?.motion||'auto';get('color').value=s?.draft?.color||'mint';
+  contact.checked=s?.draft?.eyeContact===true;
   prompt.value=s?.draft?.prompt??'';direction=s?.draft?.direction??{};feedback();
   if(s?.draft){
    note('保護プレビュー　VRM '+s.draft.format+'　'+(s.draft.bytes/1048576).toFixed(1)+' MB'+(!s.visible?'　作品とバージョンの公開後に3D表示を公開できます':''));
@@ -223,11 +231,11 @@ async function desk(){
   note('端末内でプレビューしています　まだ保存されていません');
   await preview(()=>file.arrayBuffer());
  };
- get('motion').onchange=()=>{stage.motion(settings().motion,direction);lock()};
+ get('motion').onchange=()=>{stage.motion(settings().motion,previewDirection());lock()};
  get('color').onchange=()=>{stage.color(settings().color);lock()};
  const change=async(action,confirm=false)=>{
   const file=action==='upload'?input.files[0]:null;
-  const acting={prompt:prompt.value,direction};
+  const acting={prompt:prompt.value,direction,eyeContact:contact.checked};
   const tail=file?'?'+new URLSearchParams(settings()):'';
   note(file?'VRMを保存しています':'変更を反映しています');
   const s=await request(base+key+'/'+action+tail,{method:'POST',headers:{

@@ -58,10 +58,13 @@ with tempfile.TemporaryDirectory() as folder:
         call('/api/admin/vrm/'+parent+'/upload',model(),code=404)
         m=pl.Path(os.environ['VRM_TEST_FILE']).read_bytes() if os.getenv('VRM_TEST_FILE') else model()
         cues={'face':'tired','smile':'off','wave':'off','gaze':'lift'}
-        acting={'prompt':'気だるげ。笑顔なし。\\n管理用メモ & + %','direction':cues}
+        acting={'eyeContact':True,'prompt':'気だるげ。笑顔なし。\\n管理用メモ & + %','direction':cues}
         call(path+'/upload',model(),acting='bad header',code=422)
         call(path+'/upload',model(),acting={'prompt':'a','direction':{'voice':'x'}},code=422)
+        call(path+'/upload',model(),acting={**acting,'eyeContact':'false'},code=422)
+        call(path+'/upload',model(),acting={**acting,'eyeContact':None},code=422)
         state=call(path+'/upload?color=rose&motion=wave',m,acting=acting)
+        assert state['draft']['eyeContact'] is True
         assert state['draft']['prompt']==acting['prompt'] and state['draft']['direction']==cues
         assert state['draft']['hash']==hashlib.sha256(m).hexdigest()
         tail='/file?v='+state['draft']['hash']
@@ -87,7 +90,7 @@ with tempfile.TemporaryDirectory() as folder:
         call(path+'/publish',{},rev=1,code=422)
         call(path+'/publish',{'confirm':True},rev=1)
         meta=call(pub,anon=True)['item']
-        assert meta['direction']==cues and set(meta)=={'id','color','motion','bytes','direction'} and meta['id']!=state['draft']['hash']
+        assert meta['direction']==cues and meta['eyeContact'] is True and set(meta)=={'id','color','motion','bytes','direction','eyeContact'} and meta['id']!=state['draft']['hash']
         view=pub+'/preview?v='+meta['id']
         call(pub+tail,anon=True,code=404)
         call(view,anon=True,code=404)
@@ -101,10 +104,13 @@ with tempfile.TemporaryDirectory() as folder:
         for invalid in [{'prompt':'あ'*241,'direction':{}},{'prompt':'x','direction':{'face':'free-form'}},
                         {'prompt':'x','direction':{'gaze':[]}}, {'prompt':'','direction':cues}]:
             call(path+'/save',invalid,rev=2,code=422)
-        call(path+'/save',{'color':'sky','prompt':'元気','direction':{'face':'bright'}},rev=2)
+        call(path+'/save',{'eyeContact':1},rev=2,code=422)
+        call(path+'/save',{'eyeContact':False,'color':'sky','prompt':'元気','direction':{'face':'bright'}},rev=2)
+        assert call(path)['draft']['eyeContact'] is False
         assert call(pub,anon=True)['item']==meta and call(path)['draft']['prompt']=='元気'
         assert call(pub,anon=True)['item']['color']=='rose'
         assert call(path+'/discard',{},rev=3)['draft']['prompt']==acting['prompt']
+        assert call(path)['draft']['eyeContact'] is True
         post(parent,'unpublish',2);call(view,b'x',anon=True,code=404)
         call(pub+tail,anon=True,code=404)
         post(parent,'release',3)
@@ -113,10 +119,16 @@ with tempfile.TemporaryDirectory() as folder:
         call(path+tail,code=404);call(view,b'x',anon=True,code=404)
         call(path+'/publish',{'confirm':True},rev=5)
         assert call(path+'/save',{'color':'mint'},rev=6)['draft']['direction']==cues
-        call(path+'/save',{'prompt':'','direction':{}},rev=7)
+        assert call(path)['draft']['eyeContact'] is True
+        call(path+'/save',{'eyeContact':False,'prompt':'','direction':{}},rev=7)
         assert call(pub,anon=True)['item']['direction']==cues
         call(path+'/publish',{'confirm':True},rev=8)
         assert set(call(pub,anon=True)['item'])=={'id','color','motion','bytes'}
+        call(path+'/save',{'eyeContact':True,'prompt':'','direction':{}},rev=9)
+        assert 'eyeContact' not in call(pub,anon=True)['item']
+        call(path+'/publish',{'confirm':True},rev=10)
+        assert call(pub,anon=True)['item']['eyeContact'] is True
+        assert 'direction' not in call(pub,anon=True)['item']
         post(version,'unpublish',2);call(view,b'x',anon=True,code=404);call(pub+tail,anon=True,code=404)
         print('VRMの登録・認証・公開前後・改稿・競合・非公開・親の公開範囲を確認',len(m))
     finally:

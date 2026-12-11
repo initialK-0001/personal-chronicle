@@ -2,7 +2,7 @@ import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {VRMLoaderPlugin,VRMUtils} from '@pixiv/three-vrm';
-import {duration,poseDriver,sequence,shot,direct} from './motion.js';
+import {duration,poseDriver,sequence,shot,direct,gazeDriver} from './motion.js';
 
 export async function viewer(host,buffer,options){
  const manager=new T.LoadingManager();
@@ -16,8 +16,9 @@ export async function viewer(host,buffer,options){
  const scene=new T.Scene();
  scene.add(vrm.scene);
  vrm.scene.traverse(o=>{if(o.isMesh)o.frustumCulled=false});
- const drive=poseDriver(vrm);
- let base=sequence(options.motion),plan=direct(base,options.direction),poseDirty=false;
+ const drive=poseDriver(vrm),aim=gazeDriver(vrm);
+ let base=sequence(options.motion),plan=direct(base,options.direction);
+ let contact=options.direction?.eyeContact??options.eyeContact??false;
  drive(0,plan);vrm.update(0);vrm.scene.updateMatrixWorld(true);
  const vec=new T.Vector3();
  const bone=name=>vrm.humanoid.getRawBoneNode(name);
@@ -54,14 +55,14 @@ export async function viewer(host,buffer,options){
   const distance=size/(2*Math.tan(T.MathUtils.degToRad(cam.fov/2)));
   target.set(h*(v.pan||0),y,0);
   if(v.scale<=.5){
-   const head=bone('head').getWorldPosition(vec);
+   const head=vrm.humanoid.getNormalizedBoneNode('head').getWorldPosition(vec);
    target.x=head.x;target.z=head.z;
    target.y+=head.y-(heightRest);
   }
   cam.position.set(distance*Math.sin(v.yaw),distance*v.pitch,distance*Math.cos(v.yaw)).add(target);
   cam.lookAt(target);
  }
- const heightRest=heightOf('head');
+ const heightRest=vrm.humanoid.getNormalizedBoneNode('head').getWorldPosition(vec).y;
  const resize=new ResizeObserver(()=>{
   const w=stage.clientWidth,hp=stage.clientHeight;if(!w||!hp)return;
   cam.aspect=w/hp;cam.updateProjectionMatrix();
@@ -118,8 +119,10 @@ export async function viewer(host,buffer,options){
   const s=elapsed%duration,v=shot(s,plan);
   dirty=false;
   if(free)orbit.update();
-  if(playing||!elapsed||poseDirty){poseDirty=false;drive(s,plan,v.yaw,free);vrm.update(dt);vrm.scene.updateMatrixWorld(true)}
+  drive(s,plan,v.yaw,free);
   if(!free)camera(v);
+  aim(cam.position,contact);
+  vrm.update(dt);vrm.scene.updateMatrixWorld(true);
   const text=free?'自由視点':v.label;
   if(stamp.textContent!==text)stamp.textContent=text;
   bar.style.transform='scaleX('+(free?0:s/duration)+')';
@@ -132,13 +135,13 @@ export async function viewer(host,buffer,options){
  on(window,'pagehide',e=>{if(!e.persisted)dispose()});
  sync();
  function setDirection(direction){
-  options.direction=direction;plan=direct(base,direction);poseDirty=true;sync();
+  options.direction=direction;plan=direct(base,direction);contact=direction?.eyeContact??false;sync();
  }
  function setMotion(motion,direction=options.direction){
   options.motion=motion;free=false;elapsed=0;base=sequence(motion);playing=!reduced;setDirection(direction);
  }
  function seek(seconds){
-  elapsed=seconds;free=false;playing=false;poseDirty=true;vrm.springBoneManager?.reset();sync();
+  elapsed=seconds;free=false;playing=false;vrm.springBoneManager?.reset();sync();
  }
  return {dispose,setMotion,setDirection,seek};
 }

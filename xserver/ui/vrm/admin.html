@@ -39,6 +39,11 @@
      <p>「なし」などの禁止指定は優先されます。使える表情や見え方はモデルによって異なります。</p>
     </details>
    </div>
+   <label class="vs-contact">
+    <span>カメラに目線を向ける<small id="vs-contact-help">オフのときは、しぐさに合わせて自然に視線を動かします。</small></span>
+    <input id="vs-contact" type="checkbox" role="switch" aria-label="カメラに目線を向ける" aria-describedby="vs-contact-help">
+    <span class="vs-contact-track" aria-hidden="true"></span>
+   </label>
    <label>背景<select id="vs-color">
     <option value="mint">ミント</option><option value="rose">桜色</option>
     <option value="sky">空色</option><option value="dusk">夜空</option>
@@ -53,7 +58,7 @@
   <div id="vs-preview"><div class="vs-placeholder">ここに3Dプレビューが表示されます</div></div>
   <div class="vs-chips" id="vs-seek" hidden>
    <span>一時停止して見る</span>
-   <button type="button" data-time="1.3">冒頭</button><button type="button" data-time="12.5">表情</button><button type="button" data-time="16">ラスト</button>
+   <button type="button" data-time="1.3">冒頭</button><button type="button" data-time="6.4">全身</button><button type="button" data-time="12.5">表情</button><button type="button" data-time="16">ラスト</button>
   </div>
  </div>
 </main>

@@ -28,11 +28,12 @@ export function direct(base,d={}){
 }
 export function shot(t,p) {
  const {side,sweep,turn,soft}=p;
+ const tired=p.d?.face==='tired';
  const s=t%duration;
  // The first and last frames join at the same angle and framing.
  if(s<3.8) {
   const u=ramp(s,0,3.8);
-  return {label:p.bow===false?'ポートレート':'ごあいさつ',yaw:side*lerp(.12,-.24,u),scale:lerp(.50,.39,u),focus:lerp(.78,.82,u),pitch:.034};
+  return {label:p.bow===false?'ポートレート':'ごあいさつ',yaw:side*lerp(.12,-.24,u),scale:lerp(.50,.39,u),focus:lerp(.78,.82,u)+(tired?.025:0),pitch:.034};
  }
  if(s<10.6) {
   const u=ramp(s,3.8,10.6);
@@ -40,11 +41,11 @@ export function shot(t,p) {
  }
  if(s<14.5) {
   const u=ramp(s,10.6,14.5);
-  return {label:'表情',yaw:side*lerp(.35,.025,u),scale:lerp(.36,soft?.295:.27,u),focus:.88,pitch:.048};
+  return {label:'表情',yaw:side*lerp(.35,.025,u),scale:lerp(.36,tired?.32:soft?.295:.27,u),focus:.88,pitch:.048};
  }
  const u=ramp(s,14.5,18);
  const showHand=p.wave?windowAt(s,14.3,14.8,17.05,18):0;
- return {label:p.wave?'手を振る':'ポートレート',yaw:side*lerp(-.19,.12,u),scale:lerp(.72,.50,u)+.14*showHand,pan:-side*.079*showHand,focus:lerp(.708,.78,u),pitch:.034};
+ return {label:p.wave?'手を振る':'ポートレート',yaw:side*lerp(-.19,.12,u),scale:lerp(.72,.50,u)+.14*showHand,pan:-side*.079*showHand,focus:lerp(.708,tired?.805:.78,u),pitch:.034};
 }
 
 // World-space forearm orientation in a normalized +Z-facing rig. Local X points to the fingertips.
@@ -55,9 +56,58 @@ function armAxis(side,x,y,z,palm){
  up.crossVectors(forward,axis);
  return new Quaternion().setFromRotationMatrix(new Matrix4().makeBasis(axis,up,forward));
 }
+// Solve each two-link leg in normalized hips space. The ankle target and sole
+// orientation stay fixed as the pelvis eases sideways and the knees soften.
+function stance(bones,facing){
+ const node=name=>bones.getNormalizedBoneNode(name);
+ const hips=node('hips'),legs=[];
+ for(const side of ['left','right']){
+  const thigh=node(side+'UpperLeg'),shin=node(side+'LowerLeg'),foot=node(side+'Foot');
+  if(!hips||!thigh||!shin||!foot||thigh.parent!==hips||shin.parent!==thigh||foot.parent!==shin)return ()=>{};
+  const a=shin.position.length(),b=foot.position.length();
+  if(Math.min(a,b)<1e-5)return ()=>{};
+  legs.push({thigh,shin,foot,a,b,upper:shin.position.clone().normalize(),lower:foot.position.clone().normalize(),
+   ankle:shin.position.clone().add(foot.position)});
+ }
+ const home=hips.position.clone(),length=Math.min(...legs.map(l=>l.a+l.b));
+ const offset=new Vector3(),axis=new Vector3(),knee=new Vector3(),lower=new Vector3(),q=new Quaternion();
+ let changed=false;
+ return (shift,sink)=>{
+  if(!shift&&!sink){
+   if(!changed)return;
+   hips.position.copy(home);
+   for(const leg of legs)for(const joint of [leg.thigh,leg.shin,leg.foot])joint.quaternion.identity();
+   changed=false;return;
+  }
+  changed=true;
+  offset.set(shift*facing,-sink,0).multiplyScalar(length);
+  for(const leg of legs){
+   // A slightly slanted bind pose may need more clearance on the standing side.
+   const x=leg.ankle.x-offset.x;
+   const reach=Math.sqrt(Math.max(0,(leg.a+leg.b)**2-x*x-leg.ankle.z**2));
+   offset.y=Math.min(offset.y,leg.ankle.y+reach);
+  }
+  hips.position.copy(home).add(offset);
+  for(const {thigh,shin,foot,a,b,upper,lower:rest,ankle} of legs){
+   axis.copy(ankle).sub(offset);
+   const distance=axis.length();
+   if(distance<1e-6)continue;
+   axis.divideScalar(distance);
+   const along=(a*a-b*b+distance*distance)/(2*distance);
+   knee.set(0,0,facing).addScaledVector(axis,-facing*axis.z).normalize()
+    .multiplyScalar(Math.sqrt(Math.max(0,a*a-along*along))).addScaledVector(axis,along);
+   lower.copy(ankle).sub(offset).sub(knee).normalize();
+   thigh.quaternion.setFromUnitVectors(upper,knee.normalize());
+   q.setFromUnitVectors(rest,lower);
+   shin.quaternion.copy(thigh.quaternion).invert().multiply(q);
+   foot.quaternion.copy(q).invert();
+  }
+ };
+}
 export function poseDriver(vrm){
  const bones=vrm.humanoid;
  const facing=vrm.meta?.metaVersion==='0'?-1:1;
+ const stand=stance(bones,facing);
  const rot=(name,x,y,z)=>bones.getNormalizedBoneNode(name)?.rotation.set(x*facing,y,z*facing,'YXZ');
  const exp=vrm.expressionManager;
  const weight=(k,v)=>{if(exp?.getExpression(k))exp.setValue(k,clamp(v,0,1))};
@@ -83,25 +133,41 @@ export function poseDriver(vrm){
   const lift=p.still?0:windowAt(s,p.slow?9.3:10.6,12.65,14.2,17.85);
   const down=d.gaze==='lift'?1-lift:d.gaze==='down'?1:0;
   const aside=d.gaze==='aside'?p.side*(p.still?.23:.08+.27*lift):0;
-  const droop=tired?.042:0;
+  // A sigh, a slow change of supporting leg, then the head catches up. Leave
+  // the wrists trailing the shoulders instead of moving the rig as one piece.
+  const effort=tired&&!p.still?(d.amount==='big'?1.18:1):0;
+  const sigh=effort*(windowAt(s,.18,1.65,2.12,3.72)+.78*windowAt(s,14.46,15.94,16.44,17.96));
+  const transfer=delay=>effort*p.side*(windowAt(s,3.26+delay,5.48+delay,6.4+delay,8.6+delay)
+   -.82*windowAt(s,6.45+delay,8.8+delay,9.75+delay,11.75+delay));
+  const weightSide=transfer(0),lean=transfer(.36);
+  const glance=effort*p.side*(windowAt(s,.2,1.9,2.6,4.32)-.92*windowAt(s,7.9,10.57,11.11,13.22)
+   +.62*windowAt(s,14.75,16.02,16.45,17.95));
+  stand(.072*weightSide,.008*effort+.012*Math.abs(weightSide)+.014*sigh);
+  const droop=tired?.04:0;
   const bob=p.tilt===false?0:amount*.038*Math.sin(beat*(p.slow?2:4)/duration)+.075*wave;
-  rot('spine',droop+.012*breath+.045*hello,.028*sway,.021*sway);
-  rot('chest',-.009*breath,.035*sway+turn*.27,.012*sway);
-  rot('neck',.055*hello+.042*down,turn*.33,-.022*sway);
-  rot('head',.02*breath+.112*hello+.138*down,turn*.64-.03*sway+aside,p.side*tilt+bob);
-  for(const eye of ['leftEye','rightEye'])rot(eye,.058*down,.34*aside,0);
+  rot('spine',droop+.049*sigh+.012*breath+.045*hello,.028*sway+.088*lean,.021*sway-.083*lean);
+  rot('chest',.038*sigh-.009*breath,.035*sway+turn*.27+.08*glance,.012*sway+.041*lean-.042*sigh*p.side);
+  rot('neck',.055*hello+.042*down+.042*sigh,turn*.33+.07*glance,-.022*sway+.019*lean);
+  const lookAway=d.gaze==='front'?0:glance;
+  rot('head',.02*breath+.112*hello+.138*down+.077*sigh,turn*.64-.03*sway+aside+.21*lookAway,p.side*tilt+bob);
+  const eyeX=(tired?.025:.058)*down+(tired&&d.gaze!=='front'?.021:0);
+  const eyeY=.18*aside+.04*lookAway+(tired&&d.gaze!=='front'?.025*p.side:0);
+  for(const eye of ['leftEye','rightEye'])rot(eye,eyeX,eyeY,0);
   for(const {key,side,upper,lower,high,bend} of arms){
    const w=side===-p.side?wave:0;
-   rot(key+'Shoulder',0,0,side*(w*.095+breath*.012-droop*.62));
-   upper.quaternion.setFromEuler(euler.set(0,-side*.13,-side*(1.29+.024*breath),'ZYX')).slerp(high,w);
-   tmp.setFromEuler(euler.set(0,-side*(.26+.028*sway),-side*.028,'ZYX'));
+   const hang=(1-w)*(.58*sigh+Math.max(0,side*lean));
+   const drag=(1-w)*Math.max(0,side*transfer(.72));
+   const bendArm=effort*(side===p.side?windowAt(s,4.0,5.9,6.59,8.55):windowAt(s,7.35,9.18,9.72,11.48));
+   rot(key+'Shoulder',0,-side*hang*.067,side*(w*.095+breath*.012-droop*.62-.12*hang));
+   upper.quaternion.setFromEuler(euler.set(0,-side*(.13+.075*drag),-side*(1.29+.024*breath-.105*hang-.025*drag),'ZYX')).slerp(high,w);
+   tmp.setFromEuler(euler.set(0,-side*(.26+.028*sway+.24*bendArm),-side*(.028+.045*drag),'ZYX'));
    lower.quaternion.copy(tmp).slerp(bend,w);
    const swing=w*amount*Math.sin((s-15.13)*tau*1.27*p.pace);
    lower.quaternion.premultiply(rest.setFromAxisAngle(axis,.145*swing));
    if(facing<0){
     for(const joint of [upper,lower]){joint.quaternion.x*=-1;joint.quaternion.z*=-1}
    }
-   rot(key+'Hand',side*.045,-side*.06,side*(.065+.235*swing));
+   rot(key+'Hand',side*(.045+.17*drag),-side*(.06+.13*bendArm),side*(.065+.235*swing-.23*drag));
    for(const [index,finger] of ['Index','Middle','Ring','Little'].entries()){
     for(const part of ['Proximal','Intermediate','Distal']){
      rot(key+finger+part,0,part==='Proximal'?(index-1.5)*.045*w:0,-side*(.11+index*.035)*(1-.85*w));
@@ -124,6 +190,52 @@ export function poseDriver(vrm){
   weight('relaxed',d.smile?0:.08+.03*breath);
   weight('aa',d.mouth==='closed'||(d.smile&&d.smile!=='on')?0:.034+.045*wave);
   weight('angry',d.face==='angry'?.42*eyes:0);
-  weight('sad',d.face==='sad'?.37*eyes:0);
+  const sadness=tired&&d.smile==='off'?.18+.095*sigh+.046*lift:d.face==='sad'?.37:0;
+  weight('sad',sadness*(1-wink));
+ };
+}
+
+// Run after posing, before vrm.update(). The caller reapplies the base pose
+// even on a paused orbit frame so head/eye corrections never accumulate.
+export function gazeDriver(vrm){
+ const get=name=>vrm.humanoid.getNormalizedBoneNode(name);
+ const head=get('head'),eyes=[get('leftEye'),get('rightEye')].filter(Boolean);
+ const facing=vrm.meta?.metaVersion==='0'?-1:1;
+ const position=new Vector3(),delta=new Vector3(),inv=new Quaternion(),turn=new Quaternion(),angles=new Euler();
+ const applier=vrm.lookAt?.applier;
+ const viaExpression=applier?.constructor.type==='expression';
+ const hasEyes=viaExpression||eyes.length>0;
+ const aim=target=>{
+  if(eyes.length===2)eyes[0].getWorldPosition(position).lerp(eyes[1].getWorldPosition(delta),.5);
+  else head.getWorldPosition(position);
+  delta.copy(target).sub(position).applyQuaternion(head.getWorldQuaternion(inv).invert());
+  const yaw=Math.atan2(delta.x*facing,delta.z*facing);
+  const pitch=Math.atan2(-delta.y,Math.hypot(delta.x,delta.z));
+  return {yaw,pitch};
+ };
+ let wasTracking=false;
+ return (target,active)=>{
+  if(!active||!head){
+   if(wasTracking&&viaExpression)applier.applyYawPitch(0,0);
+   wasTracking=false;return;
+  }
+  wasTracking=true;
+  const {yaw,pitch}=aim(target);
+  // Ease out before a profile or overhead view. Never follow behind the back.
+  const strength=(1-ramp(Math.abs(yaw),.80,1.48))*(1-ramp(Math.abs(pitch),.58,1.28));
+  const guide=(a,limit,max)=>clamp(a-clamp(a,-limit,limit),-max,max)*strength;
+  const x=guide(pitch,hasEyes?.135:0,.22),y=guide(yaw,hasEyes?.145:0,.60);
+  head.quaternion.multiply(turn.setFromEuler(angles.set(x*facing,y,0,'YXZ')));
+  if(!hasEyes)return;
+  const residual=aim(target);
+  const ex=clamp(residual.pitch,-.18,.15)*strength;
+  const ey=clamp(residual.yaw,-.19,.19)*strength;
+  if(applier){
+   // VRoid eyes often slide a texture on a shallow surface. Convert the
+   // viewing angle through the model's own range maps before rotating.
+   applier.applyYawPitch(MathUtils.radToDeg(ey),MathUtils.radToDeg(ex));
+  }else{
+   for(const eye of eyes)eye.rotation.set(ex*facing,ey,0,'YXZ');
+  }
  };
 }

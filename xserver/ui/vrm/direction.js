@@ -1,13 +1,13 @@
 // Only the editor interprets text. Persist the resolved cues alongside the private note.
 export const examples={
- '気だるげ':'気だるげ。伏し目がちで、ゆっくり顔を上げる。手振り、ウインク、お辞儀なし。',
+ '気だるげ':'気だるげで、やや悲しげ。肩を落とし、重心を移してゆっくり顔を上げる。手振り、ウインク、お辞儀なし。',
  'クール':'クールな真顔。ふと視線をそらす。動きは控えめに。',
  'はにかむ':'恥ずかしそうに首をかしげて、最後に少しだけ微笑む。手は振らない。',
  '元気':'元気いっぱい。笑顔で大きく手を振る。ウインクする。'
 };
 const quiet={smile:'off',wave:'off',wink:'off',bow:'off',tilt:'off',amount:'small'};
 const profiles=[
- [/気[怠だ]る|気怠い|けだる|脱力|ダウナー|アンニュイ|気力がない|眠[そいた]|ねむ[そた]|だるそう|無気力|やる気[がのは]?な|物憂|気乗りしな|面倒くさそう|めんどくさそう/,
+ [/気[怠だ]る|気怠い|けだる|脱力|ダウナー|アンニュイ|気力がない|眠[そいた]|ねむ[そた]|だるそう|無気力|やる気[がのは]?(?:な|無)|かったる|億劫|ため息|物憂|気乗りしな|面倒くさそう|めんどくさそう/,
   {...quiet,face:'tired',speed:'slow',gaze:'lift'}],
  [/クール|無愛想|冷た[いくそ]|無表情|真顔|無口|無機質|凛と|すまし顔|淡々|ツンと|淡白/,
   {...quiet,face:'cool'}],
@@ -75,6 +75,7 @@ export function interpret(prompt){
  if(/(?:顔|目線|視線|まなざし|頭)[をはが]?(?:ゆっくり|少しずつ|そっと)?(?:上げ|あげ)|上目遣い/.test(text))d.gaze='lift';
  if(/(?:視線|目線|目|顔)[をはが]?(?:横に|少し|ふっと)?(?:そら|逸ら|外)|よそ見|横[をに]?向|流し目/.test(text))d.gaze='aside';
  if(/正面|カメラ目線|こちら[をに]?見|まっすぐ見|目を合わせ/.test(text))d.gaze='front';
+ if(/(?:目|視線)[をは]?合わせ(?:な|ず)|こちら[をは]?見(?:な|ず)|カメラ目線(?:は)?(?:なし|にしない)/.test(text))d.gaze='aside';
  if(/ゆっくり|のんびり|ゆったり|スロー|遅[くめ]|緩やか|のろのろ/.test(text))d.speed='slow';
  if(/きびきび|キビキビ|素早|速[くめい]|テンポよく/.test(text))d.speed='fast';
  if(/大き[くめな]|ダイナミック|おおげさ/.test(text))d.amount='big';
@@ -94,6 +95,10 @@ const labels={
 const motions={wave:'手振り',wink:'ウインク',bow:'お辞儀',tilt:'首かしげ',turn:'一回転'};
 export function describe(d){
  const result=Object.keys(labels).map(k=>labels[k][d[k]]).filter(Boolean);
+ if(d.face==='tired'){
+  if(d.smile==='off')result.push('やや悲しげ');
+  if(d.amount!=='still')result.push('肩を落として重心を移す');
+ }
  for(const state of ['on','off']){
   const group=Object.keys(motions).filter(k=>d[k]===state).map(k=>motions[k]);
   if(group.length)result.push(group.join('・')+(state==='on'?'あり':'なし'));

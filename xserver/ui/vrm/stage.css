@@ -72,3 +72,15 @@
 #vs-seek{justify-content:center;margin:0 auto 14px}
 #vs-preview .vs-stage{margin-bottom:0}
 @media(max-width:740px){.vs-acting{padding:12px}.vs-chips button{min-height:38px}#vs-seek{margin-top:8px}}
+
+.vs-config .vs-contact{display:flex;position:relative;align-items:center;justify-content:space-between;gap:14px;min-height:48px;padding:8px 2px;cursor:pointer}
+.vs-contact small{display:block;margin-top:3px;font-weight:400;font-size:12px;line-height:1.55;color:#4a6157}
+.vs-contact #vs-contact{position:absolute;inset-inline-end:0;width:54px;height:44px;opacity:0;margin:0;cursor:inherit}
+.vs-contact-track{flex:none;display:flex;align-items:center;box-sizing:border-box;padding:3px;width:52px;height:30px;background:#65796f;border:1px solid transparent;border-radius:20px}
+.vs-contact-track::before{content:"";display:block;width:22px;height:22px;border-radius:50%;background:white;box-shadow:0 1px 3px #002c2540}
+#vs-contact:checked+.vs-contact-track{background:#127352}
+#vs-contact:checked+.vs-contact-track::before{transform:translateX(22px)}
+#vs-contact:focus-visible+.vs-contact-track{outline:3px solid #216454;outline-offset:3px}
+#vs-contact:disabled+.vs-contact-track{opacity:.5}
+@media(prefers-reduced-motion:no-preference){.vs-contact-track::before{transition:transform .16s ease}}
+@media(forced-colors:active){.vs-contact-track::before{background:ButtonText}.vs-contact-track{border-color:ButtonText}}

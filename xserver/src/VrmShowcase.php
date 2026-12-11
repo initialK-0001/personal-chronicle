@@ -179,6 +179,9 @@ final class VrmShowcase {
                 $motion=$options['motion']??'auto';$color=$options['color']??'mint';
                 if(!in_array($motion,['auto','wave','turn','calm'],true)||!in_array($color,['mint','rose','sky','dusk'],true))throw new Failure('演出を確認してください');
                 $acting=self::acting($options,$s['draft']);
+                $contact=array_key_exists('eyeContact',$options)?$options['eyeContact']:($s['draft']['eyeContact']??false);
+                if(!is_bool($contact))throw new Failure('目線の指定を確認してください',422);
+                $acting['eyeContact']=$contact;
                 $item=$action==='upload'?$this->upload($input):$s['draft'];
                 if (!$item)throw new Failure('VRMを選んでください');
                 $s['draft']=array_replace($item,['motion'=>$motion,'color'=>$color],$acting);
@@ -218,6 +221,7 @@ final class VrmShowcase {
             $id=$item?self::releaseId($m[1],$item,$config):null;
             if(!isset($m[2])&&$method==='GET'){
                 $public=$item?['id'=>$id,'bytes'=>$item['bytes'],'motion'=>$item['motion'],'color'=>$item['color']]:null;
+                if (!empty($item['eyeContact']))$public['eyeContact']=true;
                 if (!empty($item['direction']))$public['direction']=$item['direction'];
                 \respond(['item'=>$public]);
             }
@@ -257,7 +261,7 @@ final class VrmShowcase {
                     $header=$_SERVER['HTTP_X_VRM_ACTING'];
                     $acting=strlen($header)<=4096?json_decode(rawurldecode($header),true,4):null;
                     if (!is_array($acting)||!isset($acting['prompt'],$acting['direction']))throw new Failure('演出を読み取れません',422);
-                    $options+=['prompt'=>$acting['prompt'],'direction'=>$acting['direction']];
+                    $options+=array_intersect_key($acting,['prompt'=>true,'direction'=>true,'eyeContact'=>true]);
                 }
                 $s=$service->change($key,$rev,$action,$options,fopen('php://input','rb'));
             } else {
