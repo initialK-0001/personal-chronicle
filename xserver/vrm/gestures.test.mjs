@@ -96,3 +96,40 @@ test('切り返しで両腕がしなり、周回の境界で跳ねない',()=>{
   assert.ok(Math.abs(f(17.999,p)[key][2]-f(0,p)[key][2])<.001);
  }
 });
+
+test('手首は腰の真横を中心に揺れ、傾き・向き・左右が変わっても胴の前に回り込まない',()=>{
+ for(const version of ['0','1'])for(const side of [1,-1]){
+  const facing=version==='0'?-1:1,sign=side*facing,key=side===1?'left':'right';
+  const scene=new Object3D(),hips=new Object3D(),chest=new Object3D();
+  const upper=new Object3D(),lower=new Object3D(),hand=new Object3D();
+  scene.rotation.y=facing<0?Math.PI:0;
+  scene.add(hips);hips.add(chest);chest.add(upper);upper.add(lower);lower.add(hand);
+  chest.position.y=.18;upper.position.set(sign*.07,.12,-.032*facing);
+  lower.position.x=sign*.194;hand.position.x=sign*.182;
+  const nodes={hips,[key+'UpperArm']:upper,[key+'LowerArm']:lower,[key+'Hand']:hand};
+  const driver=gestureDriver({scene,meta:{metaVersion:version},humanoid:{getRawBoneNode:()=>null,getNormalizedBoneNode:n=>nodes[n]}});
+  const plan={side:-side,fast:true,amount:1.22,wave:true};
+  const at=t=>{
+   const phase=t*Math.PI*2/18;
+   hips.rotation.y=.45*Math.cos(phase);
+   chest.rotation.set(.09*Math.sin(3*phase),.19*Math.cos(3*phase),.14*Math.sin(6*phase));
+   upper.rotation.set(0,-side*.13,-sign*1.29,'ZYX');
+   lower.rotation.set(0,-side*.26,-sign*.028,'ZYX');
+   hand.rotation.set(.045*sign,-.06*side,.065*sign,'YXZ');
+   driver.pose(t,plan);
+   return hips.worldToLocal(hand.getWorldPosition(hand.position.clone()));
+  };
+  const samples=Array.from({length:204},(_,i)=>at(3.8+i/30));
+  assert.ok(samples.every(p=>sign*p.x>.14&&sign*p.x<.225&&Math.abs(p.z)<.08&&p.y<0));
+  const depths=samples.map(p=>p.z);
+  assert.ok(Math.abs(depths.reduce((a,b)=>a+b)/depths.length)<.03);
+  assert.ok(Math.max(...depths)-Math.min(...depths)>.03);
+  const first=at(6.4);at(10);assert.ok(at(6.4).distanceTo(first)<1e-6);
+  assert.ok(at(18).distanceTo(at(0))<1e-6);
+  // The raised arm is not pulled back to the hip.
+  chest.quaternion.identity();upper.quaternion.identity();lower.quaternion.identity();
+  const before=hand.getWorldPosition(hand.position.clone());
+  driver.pose(16,plan);
+  assert.ok(hand.getWorldPosition(hand.position.clone()).distanceTo(before)<1e-6);
+ }
+});

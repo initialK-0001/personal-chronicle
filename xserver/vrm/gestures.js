@@ -15,13 +15,19 @@ export function gestureDriver(vrm){
    .multiply(bone.getWorldQuaternion(bone.quaternion.clone()));
   eyes.push({bone,post,inverse:post.clone().invert()});
  }
+ const hips=node('hips');
  const arms=['left','right'].map((key,i)=>{
   const part=name=>node(key+name);
   const fingers=['Index','Middle','Ring','Little'].map(name=>
    ['Proximal','Intermediate','Distal'].map(joint=>part(name+joint)));
   // The base driver writes the four long fingers, but not the thumb.
   const thumb=['Metacarpal','Proximal','Distal'].map(name=>part('Thumb'+name));
-  return {side:i?-1:1,upper:part('UpperArm'),lower:part('LowerArm'),wrist:part('Hand'),
+  const upper=part('UpperArm'),lower=part('LowerArm'),wrist=part('Hand');
+  const length=lower&&wrist?lower.position.length()+wrist.position.length():0;
+  // Measure the shoulder in the unposed model, before the torso tilts.
+  const shoulder=hips&&upper?hips.worldToLocal(upper.getWorldPosition(upper.position.clone())).x:0;
+  const radius=Math.max(Math.abs(shoulder),Math.abs(part('UpperLeg')?.position.x??0))+.31*length;
+  return {side:i?-1:1,upper,lower,wrist,length,radius,
    fingers,thumb,rest:thumb.map(b=>b?.quaternion.clone())};
  });
  // Undo most of the parent's tilt, retaining its yaw. This makes the
@@ -29,6 +35,29 @@ export function gestureDriver(vrm){
  const reference=arms.find(a=>a.upper)?.upper;
  const up=reference?.position.clone().set(0,1,0),local=up?.clone();
  const tilt=reference?.quaternion.clone(),identity=tilt?.clone().identity();
+ const origin=up?.clone(),hand=up?.clone(),aim=up?.clone(),space=tilt?.clone();
+ // Keep the relaxed swing beside the pelvis. Rotate the whole arm at its
+ // shoulder, preserving elbow flexion, segment lengths and finger timing.
+ function besideHip({upper,wrist,side,length,radius},lateral,depth,weight){
+  if(!hips||!upper?.parent||!wrist||length<1e-5||weight<=0)return;
+  hips.worldToLocal(upper.getWorldPosition(origin));
+  hips.worldToLocal(wrist.getWorldPosition(hand));
+  const outward=side*facing;
+  // Compress inward travel smoothly. Leave some lateral travel from the
+  // torso, and let the hand pass behind the hip on the return swing.
+  const sway=Math.tanh((hand.x*outward-radius)/(.18*length));
+  const x=outward*(radius+length*.045*sway)+length*.52*facing*lateral;
+  const z=length*facing*(.04+.95*depth)+.23*hand.z;
+  hand.sub(origin);
+  aim.set(x,0,z).sub(origin);
+  const reach=hand.length();
+  if(reach<1e-5)return;
+  aim.y=-Math.sqrt(Math.max(reach*reach*.55,reach*reach-aim.x*aim.x-aim.z*aim.z));
+  upper.parent.getWorldQuaternion(space).invert().multiply(hips.getWorldQuaternion(tilt));
+  hand.normalize().applyQuaternion(space);aim.normalize().applyQuaternion(space);
+  tilt.setFromUnitVectors(hand,aim).slerp(identity,1-weight);
+  upper.quaternion.premultiply(tilt);
+ }
  let trackedPlan,swing;
  const ease=x=>x<=0?0:x>=1?1:x*x*(3-2*x);
  const pulse=(t,a,b,c,d)=>ease((t-a)/(b-a))*ease((d-t)/(d-c));
@@ -63,7 +92,8 @@ export function gestureDriver(vrm){
    head?.rotateY(turn*sign*strength*glance*(eyes.length ? .31 : .67));
    if(p.tilt!==false)head?.rotateX(nod*facing*strength*.38);
   }
-  for(const {side,upper,lower,wrist,fingers,thumb,rest} of arms){
+  for(const arm of arms){
+   const {side,upper,lower,wrist,fingers,thumb,rest}=arm;
    for(let j=0;j<thumb.length;j++)thumb[j]?.quaternion.copy(rest[j]);
    if(!k)continue;
    const lead=side===-sign;
@@ -94,16 +124,16 @@ export function gestureDriver(vrm){
     tilt.setFromUnitVectors(up,local).slerp(identity,1-.83*relax);
     upper.quaternion.premultiply(tilt);
    }
-   // Soften the backward arc by bending the elbow, without pushing
-   // the arm sideways or pinning the hand against an outfit.
-   const bend=.43*loose*(Math.hypot(z,.055)-z);
-   upper?.rotateY(side*(-.024*relax-z-.6*bend));
-   upper?.rotateZ(facing*(x-side*.052*relax));
-   lower?.rotateY(side*(.024*relax-.036*tuck-.46*depth(.08)-bend));
-   lower?.rotateZ(facing*(.44*lag(.08,0)-side*.090*relax));
+   // Let the elbow sit slightly behind the wrist at rest. Release the
+   // side constraint before the raised hand reaches shoulder height.
+   upper?.rotateY(side*(.188*relax-.7*z));
+   upper?.rotateZ(facing*(x+side*.036*relax));
+   lower?.rotateY(side*(.058*relax-.028*tuck-.36*depth(.08)));
+   lower?.rotateZ(facing*(.44*lag(.08,0)-side*.155*relax));
    lower?.rotateX(side*facing*(.094*open-.065*tuck+.34*depth(.14)));
-   wrist?.rotateY(side*(.19*relax+.30*bend+.055*open-.045*tuck-.56*depth(.14)));
-   wrist?.rotateZ(facing*(.53*lag(.15,0)-side*(.166*relax+.036*tuck)));
+   besideHip(arm,lag(.055,0),depth(.09),ease(1-wave/.56));
+   wrist?.rotateY(side*(.148*relax+.045*open-.033*tuck-.46*depth(.14)));
+   wrist?.rotateZ(facing*(.53*lag(.15,0)-side*(.196*relax-.055*tuck)));
    wrist?.rotateX(side*facing*(.088*open-.069*tuck+.135*wave*Math.sin((s-15.32)*7.1)));
    for(let i=0;i<4;i++){
     const [base,mid,tip]=fingers[i];
