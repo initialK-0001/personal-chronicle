@@ -12,12 +12,14 @@ export function portraitMixer(manager,initial){
  const eyeSmile=name=>/^(?:happy|(?:Fcl_)?(?:ALL_Joy|EYE_Joy(?:_[LR])?))$/i.test(name);
  const list=names.map((name,id)=>({name,id,binary:!!map[name].isBinary||eyeSmile(name)})).filter(x=>x.id<65535&&!eyes.has(x.name));
  const parts=[brow,mouth,grin].filter(Boolean);
+ // Slots such as aa and MTH_Joy can both open the same mouth.
+ const openings=new Set(names.filter(k=>/^(?:aa|ih|ou|ee|oh|jawOpen|mouthOpen|(?:Fcl_)?MTH_(?:A|I|U|E|O|Joy|Surprised))$/i.test(k)).map(k=>map[k]));
  const clamp=x=>Math.max(-1,Math.min(2,x));
- let strength=1,weights=new Map(),amount=0,manual=false;
+ let strength=1,weights=new Map(),amount=0;
  function set(values){
   for(const exp of weights.keys())exp.weight=0;
   for(const exp of parts)exp.weight=0;
-  weights.clear();strength=1;amount=0;manual=false;
+  weights.clear();strength=1;amount=0;
   if(!Array.isArray(values)||!values.length)return;
   strength=values[0]/100;
   let requested;
@@ -30,7 +32,6 @@ export function portraitMixer(manager,initial){
   }
   const standard=weights.get(map.neutral)===1&&weights.has(mouth);
   amount=split?(requested??(standard?45:0))/100:0;
-  manual=split&&(weights.size>0||amount>0);
  }
  set(initial);
  // Each beat has its own easing and hold. A quiet interval straddles the loop.
@@ -49,32 +50,46 @@ export function portraitMixer(manager,initial){
  function apply(seconds=0,plan={},free=false){
   if(strength!==1)for(const exp of auto)exp.weight*=strength;
   let smile=0,relax=0;
-  if(manual){
+  if(split){
    for(const exp of parts)exp.weight=0;
    smile=map.happy?.weight??0;relax=map.relaxed?.weight??0;
-   if(map.happy)map.happy.weight=0;
    if(map.relaxed)map.relaxed.weight=0;
   }
+  // The driver supplies a partial happy weight, including in automatic
+  // mode. A deliberate full-eye smile is restored from the saved slots.
+  if(map.happy)map.happy.weight=0;
   for(const [exp,value] of weights)exp.weight=clamp(value+(auto.includes(exp)?exp.weight:0));
-  if(!manual)return;
   // Keep the explicitly chosen eye shape. Never use an intermediate
   // full-face Joy to articulate an open-eyed smile.
-  if(smile||relax){
+  if(split&&(smile||relax)){
    if(brow.weight>=0)brow.weight=clamp(brow.weight+.45*smile);
-   const lip=grin&&!grin.isBinary?grin:mouth;
-   if(lip.weight>=0)lip.weight=clamp(lip.weight+.67*smile);
-   if(mouth.weight>=0)mouth.weight=clamp(mouth.weight+.6*relax);
+   if(mouth.weight>=0)mouth.weight=clamp(mouth.weight+.5*smile+.6*relax);
   }
-  if(!amount||plan.still||plan.amount===0)return;
   const t=seconds%18;
+  const closed=plan.d?.mouth==='closed';
+  const still=plan.still||plan.amount===0;
+  // Single inhales, not a speech cycle. The second peak doubles as
+  // the editor's held close-up. Preserve negative corrections and stills.
+  if(!still||closed){
+   const open=closed?0:.74*beat(t,.74,1.04,1.18,1.66)+beat(t,13.27,13.62,13.76,14.10);
+   const vowel=map.aa;
+   let hasShape=false;
+   for(const exp of openings){
+    if(exp!==vowel&&exp.weight>0)hasShape=true;
+    if(exp.weight>0)exp.weight*=exp.isBinary?Number(open>=.98):open;
+   }
+   const expressive=plan.d?.smile!=='off'&&plan.d?.smile!=='small'&&plan.d?.smile!=='end';
+   if(open&&expressive&&vowel&&!vowel.isBinary&&!hasShape&&!weights.has(vowel)){
+    vowel.weight=Math.max(vowel.weight,open*(.19*strength+.28*amount));
+   }
+  }
+  if(!amount||still)return;
   const scale=amount*(plan.d?.amount==='small' ? .65 : 1);
   const lead=phrase(t,free,plan),follow=phrase(t-.17,free,plan);
   const adjust=(exp,delta)=>{if(exp.weight>=0&&exp.weight<1)exp.weight=Math.max(0,Math.min(1,exp.weight+delta))};
   adjust(brow,lead*scale*.23);
   if(plan.d?.smile!=='off'){
    adjust(mouth,follow*scale*.21);
-   if(weights.get(map.aa)>0&&plan.d?.mouth!=='closed'&&!map.aa.isBinary)
-    adjust(map.aa,phrase(t-.24,free,plan)*scale*.115);
   }
  }
  return {list,set,apply};

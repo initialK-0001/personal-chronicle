@@ -109,29 +109,31 @@ async function publicView(key){
  }else insert();
 }
 function portraitPanel(stage,onEdit){
- const box=document.createElement('details');
- box.className='vs-face';
- box.innerHTML=`<summary>表情を調整 <small></small></summary>
+ const panel=document.createElement('div');
+ panel.innerHTML=`<section class="vs-face" aria-label="表情の動き">
+  <div class="vs-face-body">
+   <div class="vs-chips"><button type="button" data-play-face>顔の動きを見る</button><button type="button" data-zoom>顔を拡大</button></div>
+   <div class="vs-face-mix" data-natural hidden><label for="vs-natural">眉と口元の動き</label><input type="range" id="vs-natural" min="0" max="100" value="0"><output for="vs-natural">0%</output></div>
+   <div class="vs-face-mix"><label for="vs-mix">自動表情の強さ</label><input type="range" id="vs-mix" min="0" max="100" value="100"><output for="vs-mix">100%</output></div>
+   <p><strong data-paused></strong>紹介中はときどき口を開きます。「顔を拡大」で口の開き具合を止めて確認できます。</p>
+  </div>
+ </section>
+ <details class="vs-face">
+  <summary>表情を調整 <small></small></summary>
   <div class="vs-face-body">
    <div class="vs-chips" data-tools>
-    <button type="button" data-zoom>顔を拡大</button>
-    <button type="button" data-play-face>顔の動きを見る</button>
     <button type="button" data-preset>いつもの表情</button>
     <button type="button" data-auto>自動に戻す</button>
    </div>
    <p data-hint></p>
-   <div data-natural hidden>
-    <div class="vs-face-mix"><label for="vs-natural">眉と口元の動き</label><input type="range" id="vs-natural" min="0" max="100" value="0"><output for="vs-natural">0%</output></div>
-    <p>今の表情を基準に、眉と口元だけが動きます。0％で止まります。「顔の動きを見る」で確認できます。</p>
-   </div>
-   <div class="vs-face-mix"><label for="vs-mix">自動表情の強さ</label><input type="range" id="vs-mix" min="0" max="100" value="100"><output for="vs-mix">100%</output></div>
-   <p>手動調整では自動表情を初めに0％にします。まばたき・ウインク・目線は続きます。目を閉じる笑顔は0％か100％で指定できます。</p>
+   <p>手動調整を始めると自動表情は0％になります。目を閉じる笑顔は0％か100％で指定できます。</p>
    <div class="vs-face-filter"><select aria-label="表情の分類"></select><input type="search" aria-label="表情を検索" placeholder="眉・目・口や表情名で検索"></div>
    <div class="vs-face-list" aria-label="表情の強さ"></div>
    <div class="vs-chips"><button type="button" data-restore>保存時に戻す</button><button type="button" data-zero>すべて0％</button></div>
-  </div>`;
- byId('motion').closest('label').after(box);
- const find=selector=>box.querySelector(selector);
+  </div>
+ </details>`;
+ byId('motion').closest('label').after(panel);
+ const find=selector=>panel.querySelector(selector),box=find('details');
  const info=find('small'),list=find('.vs-face-list'),mix=find('#vs-mix'),output=find('output[for="vs-mix"]');
  const natural=find('#vs-natural'),naturalValue=find('output[for="vs-natural"]');
  let customMotion=null,center=[],canMove=false;
@@ -166,6 +168,11 @@ function portraitPanel(stage,onEdit){
   natural.value=String(customMotion??defaultMotion());
   naturalValue.textContent=natural.value+'%';
   output.textContent=mix.value+'%';
+  const off=[];
+  if(canMove&&natural.value==='0')off.push('眉と口元の動き');
+  if(mix.value==='0')off.push('自動表情');
+  find('[data-paused]').textContent=off.length?off.join('・')+'は0％です。':'';
+  for(const input of [natural,mix])input.setAttribute('aria-valuetext',input.value+'％');
   info.textContent=!fields.length?'調整できる表情がありません':data.length?(weights.size?'手動 '+weights.size+'項目':'自動 '+mix.value+'％'):'自動';
   find('[data-auto]').disabled=!data.length;
   find('[data-restore]').disabled=JSON.stringify(data)===JSON.stringify(original);
@@ -234,14 +241,13 @@ function portraitPanel(stage,onEdit){
  find('[data-restore]').onclick=()=>showCommon(original);
  preset.onclick=()=>showCommon(usual);
  box.ontoggle=()=>{
-  document.body.classList.toggle('vs-face-open',box.open&&!box.hidden);
-  if(box.open&&!box.hidden){
-   stage.seek(13.7);
+  document.body.classList.toggle('vs-face-open',box.open&&!panel.hidden);
+  if(box.open&&!panel.hidden){
    if(matchMedia('(max-width:740px)').matches)find('summary').scrollIntoView({block:'start'});
   }
  };
  function reset(data=[]){
-  original=data;load(data);fields=[];box.hidden=true;box.open=false;
+  original=data;load(data);fields=[];panel.hidden=true;box.open=false;
   document.body.classList.remove('vs-face-open');
   list.replaceChildren();
  }
@@ -260,8 +266,8 @@ function portraitPanel(stage,onEdit){
   usual=[0,...chosen.sort((a,b)=>a[0]-b[0]).flat()];
   preset.hidden=!supported;
   find('[data-hint]').textContent=supported?'いつもの表情　通常100％・眉の喜び30％・楽しげな目35％・口30％':'このモデルで使える表情を表示しています。';
-  find('.vs-face-body').hidden=!fields.length;
-  box.hidden=false;search.value='';filter.value='よく使う';update(false);draw();
+  find('section').hidden=box.querySelector('.vs-face-body').hidden=!fields.length;
+  panel.hidden=false;search.value='';filter.value='よく使う';update(false);draw();
  }
  reset();
  return {reset,attach,values,saved:data=>{original=data;update(false)}};
@@ -289,7 +295,7 @@ async function desk(){
   !!state.draft.eyeContact!==contact.checked||(state.draft.prompt??'')!==prompt.value||Object.entries(settings()).some(([k,v])=>state.draft[k]!==v))));
  function feedback(){
   get('contact-help').textContent=contact.checked?
-   'オン　VRMビューアと同じ強さ（200％）でカメラを追います。':
+   'オン　カメラを追いながら（200％）、ときどき視線を外します。「正面」と指定すると視線を外しません。':
    'オフ　カメラを追わず、しぐさに合わせて視線を動かします。';
   const summary=describe(direction);
   result.dataset.unknown=String(!summary&&!!prompt.value.trim());

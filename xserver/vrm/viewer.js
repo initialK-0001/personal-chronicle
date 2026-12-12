@@ -5,6 +5,7 @@ import {VRMLoaderPlugin,VRMUtils} from '@pixiv/three-vrm';
 import {duration,poseDriver,sequence,shot,direct,gazeDriver} from './motion.js';
 
 import {portraitMixer} from './portrait.js';
+import {gestureDriver} from './gestures.js';
 
 export async function viewer(host,buffer,options){
  const manager=new T.LoadingManager();
@@ -20,6 +21,7 @@ export async function viewer(host,buffer,options){
  vrm.scene.traverse(o=>{if(o.isMesh)o.frustumCulled=false});
  const portrait=portraitMixer(vrm.expressionManager,options.face);
  const drive=poseDriver(vrm),updateModel=gazeDriver(vrm);
+ const gestures=gestureDriver(vrm);
  let base=sequence(options.motion),plan=direct(base,options.direction);
  let contact=options.direction?.eyeContact??options.eyeContact??false;
  drive(0,plan);vrm.update(0);vrm.scene.updateMatrixWorld(true);
@@ -127,8 +129,10 @@ export async function viewer(host,buffer,options){
   if(free)orbit.update();
   drive(s,plan,v.yaw,free);
   portrait.apply(s,plan,free);
+  gestures.pose(s,plan,free);
   if(!free)camera(v);
   updateModel(cam,contact,dt);
+  gestures.gaze();
   const text=free?'自由視点':v.label;
   if(stamp.textContent!==text)stamp.textContent=text;
   bar.style.transform='scaleX('+(free?0:s/duration)+')';
