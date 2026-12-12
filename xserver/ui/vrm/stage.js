@@ -68,7 +68,7 @@ function buildStage(name){
  }
  return {root,start,stop,deferred,color,motion:(value,d)=>instance?.setMotion(value,d),
   expressions:()=>instance?.expressions??[],face:data=>instance?.setFace?.(data),
-  direction:d=>instance?.setDirection(d),seek:time=>instance?.seek(time)};
+  direction:d=>instance?.setDirection(d),seek:(time,animateFace=false)=>instance?.seek(time,animateFace)};
 }
 const protectedView=(url,csrf)=>async()=>{
  const {openPreview}=await import('/vrm/preview.js');
@@ -115,19 +115,27 @@ function portraitPanel(stage,onEdit){
   <div class="vs-face-body">
    <div class="vs-chips" data-tools>
     <button type="button" data-zoom>顔を拡大</button>
+    <button type="button" data-play-face>顔の動きを見る</button>
     <button type="button" data-preset>いつもの表情</button>
     <button type="button" data-auto>自動に戻す</button>
    </div>
    <p data-hint></p>
+   <div data-natural hidden>
+    <div class="vs-face-mix"><label for="vs-natural">眉と口元の動き</label><input type="range" id="vs-natural" min="0" max="100" value="0"><output for="vs-natural">0%</output></div>
+    <p>今の表情を基準に、眉と口元だけが動きます。0％で止まります。「顔の動きを見る」で確認できます。</p>
+   </div>
    <div class="vs-face-mix"><label for="vs-mix">自動表情の強さ</label><input type="range" id="vs-mix" min="0" max="100" value="100"><output for="vs-mix">100%</output></div>
-   <p>手動で調整すると自動表情は最初に0％になります。まばたき・ウインク・目線は続きます。</p>
+   <p>手動調整では自動表情を初めに0％にします。まばたき・ウインク・目線は続きます。目を閉じる笑顔は0％か100％で指定できます。</p>
    <div class="vs-face-filter"><select aria-label="表情の分類"></select><input type="search" aria-label="表情を検索" placeholder="眉・目・口や表情名で検索"></div>
    <div class="vs-face-list" aria-label="表情の強さ"></div>
    <div class="vs-chips"><button type="button" data-restore>保存時に戻す</button><button type="button" data-zero>すべて0％</button></div>
   </div>`;
  byId('motion').closest('label').after(box);
  const find=selector=>box.querySelector(selector);
- const info=find('small'),list=find('.vs-face-list'),mix=find('#vs-mix'),output=find('output');
+ const info=find('small'),list=find('.vs-face-list'),mix=find('#vs-mix'),output=find('output[for="vs-mix"]');
+ const natural=find('#vs-natural'),naturalValue=find('output[for="vs-natural"]');
+ let customMotion=null,center=[],canMove=false;
+ const defaultMotion=()=>canMove&&weights.get(center[0])===100&&weights.has(center[1])?45:0;
  const filter=find('select'),search=find('[type=search]'),preset=find('[data-preset]');
  const defaults=[['neutral',100],['BRW_Joy',30],['EYE_Fun',35],['MTH_Fun',30]];
  const labels={neutral:'通常',happy:'笑顔',angry:'怒り',sad:'悲しみ',relaxed:'穏やか',surprised:'驚き',
@@ -141,13 +149,22 @@ function portraitPanel(stage,onEdit){
  const groups=['よく使う','調整済み','顔全体','眉','目','口','その他','すべて'];
  for(const group of groups)filter.add(new Option(group,group));
  let fields=[],original=[],usual=[],weights=new Map();
- const values=()=>!weights.size&&mix.value==='100'?[]:[Number(mix.value),...[...weights].sort((a,b)=>a[0]-b[0]).flat()];
+ const values=()=>{
+  const values=[Number(mix.value),...[...weights].sort((a,b)=>a[0]-b[0]).flat()];
+  if(customMotion!==null)values.push(65535,customMotion);
+  return values.length===1&&values[0]===100?[]:values;
+ };
  const load=data=>{
   mix.value=String(data[0]??100);weights.clear();
-  for(let i=1;i<data.length;i+=2)weights.set(data[i],data[i+1]);
+  customMotion=null;
+  for(let i=1;i<data.length;i+=2){
+   if(data[i]===65535)customMotion=data[i+1];else weights.set(data[i],data[i+1]);
+  }
  };
  function update(emit=true){
   const data=values();
+  natural.value=String(customMotion??defaultMotion());
+  naturalValue.textContent=natural.value+'%';
   output.textContent=mix.value+'%';
   info.textContent=!fields.length?'調整できる表情がありません':data.length?(weights.size?'手動 '+weights.size+'項目':'自動 '+mix.value+'％'):'自動';
   find('[data-auto]').disabled=!data.length;
@@ -155,7 +172,7 @@ function portraitPanel(stage,onEdit){
   if(emit){stage.face(data);onEdit()}
  }
  function setWeight(item,n){
-  if(!values().length)mix.value='0';
+  if(!weights.size&&mix.value==='100')mix.value='0';
   if(n===0)weights.delete(item.id);else weights.set(item.id,n);
   update();
  }
@@ -206,6 +223,11 @@ function portraitPanel(stage,onEdit){
  filter.onchange=()=>{search.value='';draw()};
  search.oninput=draw;
  mix.oninput=()=>update();
+ natural.oninput=()=>{
+  const n=Number(natural.value);
+  customMotion=n===defaultMotion()?null:n;update();
+ };
+ find('[data-play-face]').onclick=()=>stage.seek(0,true);
  find('[data-zoom]').onclick=()=>stage.seek(13.7);
  find('[data-auto]').onclick=()=>showCommon([]);
  find('[data-zero]').onclick=()=>showCommon([0]);
@@ -231,6 +253,9 @@ function portraitPanel(stage,onEdit){
   }).sort((a,b)=>a.rank-b.rank);
   if(fields.length&&!fields.some(x=>x.common))fields.slice(0,6).forEach(x=>x.common=true);
   const chosen=defaults.map(([k,v])=>[fields.find(x=>canon(x.name)===k.toLowerCase())?.id,v]);
+  center=[chosen[0][0],chosen[3][0]];
+  canMove=['brw_joy','mth_fun'].every(k=>fields.some(f=>canon(f.name)===k&&!f.binary));
+  find('[data-natural]').hidden=!canMove;
   const supported=chosen.every(([id])=>id!==undefined);
   usual=[0,...chosen.sort((a,b)=>a[0]-b[0]).flat()];
   preset.hidden=!supported;

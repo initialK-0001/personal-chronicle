@@ -47,7 +47,7 @@ export async function viewer(host,buffer,options){
  const use=(s)=>host.querySelector(s);
  const play=use('[data-vs-play]'),freeBtn=use('[data-vs-free]'),reset=use('[data-vs-reset]');
  const stamp=use('.vs-shot'),bar=use('.vs-fill');
- let free=false,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches;
+ let portraitView=false,free=false,playing=!matchMedia('(prefers-reduced-motion: reduce)').matches;
  let active=true,disposed=false,last=0,elapsed=0,frame=0,dirty=true,ratio=1;
  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
  let target=new T.Vector3();
@@ -84,11 +84,13 @@ export async function viewer(host,buffer,options){
   dirty=true;last=0;schedule();
  }
  function toggle(){
+  portraitView=false;
   free=!free;
   if(free){orbit.target.copy(target);orbit.update()}
   sync();
  }
  function rewind(){
+  portraitView=false;
   if(free){
    orbit.reset();camera({yaw:0,pitch:0,focus:.5,scale:1.18});orbit.target.copy(target);orbit.update();
   }else{
@@ -120,11 +122,11 @@ export async function viewer(host,buffer,options){
     slow=fast=0;renderer.setPixelRatio(ratio*quality);
    }
   }
-  const s=elapsed%duration,v=shot(s,plan);
+  const s=elapsed%duration,v=portraitView?{label:'顔の動き',yaw:0,scale:.34,focus:.88,pitch:.025}:shot(s,plan);
   dirty=false;
   if(free)orbit.update();
   drive(s,plan,v.yaw,free);
-  portrait.apply();
+  portrait.apply(s,plan,free);
   if(!free)camera(v);
   updateModel(cam,contact,dt);
   const text=free?'自由視点':v.label;
@@ -142,10 +144,10 @@ export async function viewer(host,buffer,options){
   options.direction=direction;plan=direct(base,direction);contact=direction?.eyeContact??false;sync();
  }
  function setMotion(motion,direction=options.direction){
-  options.motion=motion;free=false;elapsed=0;base=sequence(motion);playing=!reduced;setDirection(direction);
+  portraitView=false;options.motion=motion;free=false;elapsed=0;base=sequence(motion);playing=!reduced;setDirection(direction);
  }
- function seek(seconds){
-  elapsed=seconds;free=false;playing=false;vrm.springBoneManager?.reset();sync();
+ function seek(seconds,animateFace=false){
+  portraitView=animateFace;elapsed=seconds;free=false;playing=animateFace;vrm.springBoneManager?.reset();sync();
  }
  function setFace(values){portrait.set(values);dirty=true;schedule()}
  return {dispose,setMotion,setDirection,seek,expressions:portrait.list,setFace};

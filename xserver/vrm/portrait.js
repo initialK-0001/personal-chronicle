@@ -1,30 +1,80 @@
-// Public and private previews use the same sorted expression slots for this VRM.
-// An empty vector keeps the original performance. Otherwise the first value is
-// the automatic mix and the rest are sparse [slot, percent] pairs.
+// The first number is the automatic expression mix. Remaining pairs are
+// sorted expression slots and percentages. 65535 is reserved for the
+// independent brow/mouth movement control. Omit it to follow the base pose.
 export function portraitMixer(manager,initial){
  const map=manager?.expressionMap??{};
  const names=Object.keys(map).sort();
  const eyes=new Set(['blink','blinkLeft','blinkRight','lookUp','lookDown','lookLeft','lookRight']);
  const auto=['happy','relaxed','aa','angry','sad'].map(key=>map[key]).filter(Boolean);
- const list=names.map((name,id)=>({name,id,binary:!!map[name].isBinary})).filter(x=>!eyes.has(x.name));
- let strength=1,weights=[];
+ const find=key=>map['Fcl_'+key]??map[key];
+ const brow=find('BRW_Joy'),mouth=find('MTH_Fun'),grin=find('MTH_Joy');
+ const split=!!(brow&&mouth&&!brow.isBinary&&!mouth.isBinary);
+ const eyeSmile=name=>/^(?:happy|(?:Fcl_)?(?:ALL_Joy|EYE_Joy(?:_[LR])?))$/i.test(name);
+ const list=names.map((name,id)=>({name,id,binary:!!map[name].isBinary||eyeSmile(name)})).filter(x=>x.id<65535&&!eyes.has(x.name));
+ const parts=[brow,mouth,grin].filter(Boolean);
+ const clamp=x=>Math.max(-1,Math.min(2,x));
+ let strength=1,weights=new Map(),amount=0,manual=false;
  function set(values){
-  for(const [exp] of weights)exp.weight=0;
-  weights=[];strength=1;
+  for(const exp of weights.keys())exp.weight=0;
+  for(const exp of parts)exp.weight=0;
+  weights.clear();strength=1;amount=0;manual=false;
   if(!Array.isArray(values)||!values.length)return;
   strength=values[0]/100;
+  let requested;
   for(let i=1;i<values.length;i+=2){
+   if(values[i]===65535){requested=Math.max(0,Math.min(100,values[i+1]));continue}
    const name=names[values[i]];
-   if(name!==undefined&&!eyes.has(name))weights.push([map[name],values[i+1]/100]);
+   if(name===undefined||eyes.has(name))continue;
+   const v=values[i+1]/100;
+   weights.set(map[name],eyeSmile(name)?(v>.5?1:0):v);
   }
+  const standard=weights.get(map.neutral)===1&&weights.has(mouth);
+  amount=split?(requested??(standard?45:0))/100:0;
+  manual=split&&(weights.size>0||amount>0);
  }
  set(initial);
- // Called exactly once after the pose driver rewrites all five automatic channels.
- function apply(){
+ // Each beat has its own easing and hold. A quiet interval straddles the loop.
+ const ramp=x=>x<=0?0:x>=1?1:x*x*(3-2*x);
+ const beat=(t,start,top,hold,end)=>ramp((t-start)/(top-start))*ramp((end-t)/(end-hold));
+ function phrase(t,free,plan){
+  return (free||plan.bow===false?0:beat(t,.22,.96,1.35,2.24))
+   -.64*beat(t,2.36,3.27,3.72,4.57)+.63*beat(t,4.3,5.12,5.4,6.26)
+   -.78*beat(t,6.2,7.15,7.73,8.74)+.42*beat(t,8.5,9.28,9.48,10.15)
+   -.55*beat(t,10.1,10.62,10.9,11.45)+beat(t,11.32,11.96,12.48,13.26)
+   -.64*beat(t,13.76,14.34,14.47,15.08)
+   +((free||!plan.wave) ? .56 : 1)*beat(t,14.9,15.72,16.48,17.38);
+ }
+ // poseDriver rewrites the five automatic channels before every call.
+ // Always reconstruct the manual baseline, even on pause, seek or loop.
+ function apply(seconds=0,plan={},free=false){
   if(strength!==1)for(const exp of auto)exp.weight*=strength;
-  for(const [exp,amount] of weights){
-   const value=amount+(auto.includes(exp)?exp.weight:0);
-   exp.weight=Math.max(-1,Math.min(2,value));
+  let smile=0,relax=0;
+  if(manual){
+   for(const exp of parts)exp.weight=0;
+   smile=map.happy?.weight??0;relax=map.relaxed?.weight??0;
+   if(map.happy)map.happy.weight=0;
+   if(map.relaxed)map.relaxed.weight=0;
+  }
+  for(const [exp,value] of weights)exp.weight=clamp(value+(auto.includes(exp)?exp.weight:0));
+  if(!manual)return;
+  // Keep the explicitly chosen eye shape. Never use an intermediate
+  // full-face Joy to articulate an open-eyed smile.
+  if(smile||relax){
+   if(brow.weight>=0)brow.weight=clamp(brow.weight+.45*smile);
+   const lip=grin&&!grin.isBinary?grin:mouth;
+   if(lip.weight>=0)lip.weight=clamp(lip.weight+.67*smile);
+   if(mouth.weight>=0)mouth.weight=clamp(mouth.weight+.6*relax);
+  }
+  if(!amount||plan.still||plan.amount===0)return;
+  const t=seconds%18;
+  const scale=amount*(plan.d?.amount==='small' ? .65 : 1);
+  const lead=phrase(t,free,plan),follow=phrase(t-.17,free,plan);
+  const adjust=(exp,delta)=>{if(exp.weight>=0&&exp.weight<1)exp.weight=Math.max(0,Math.min(1,exp.weight+delta))};
+  adjust(brow,lead*scale*.23);
+  if(plan.d?.smile!=='off'){
+   adjust(mouth,follow*scale*.21);
+   if(weights.get(map.aa)>0&&plan.d?.mouth!=='closed'&&!map.aa.isBinary)
+    adjust(map.aa,phrase(t-.24,free,plan)*scale*.115);
   }
  }
  return {list,set,apply};
