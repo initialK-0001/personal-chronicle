@@ -48,7 +48,14 @@ export function portraitMixer(manager,initial){
  }
  // poseDriver rewrites the five automatic channels before every call.
  // Always reconstruct the manual baseline, even on pause, seek or loop.
- function apply(seconds=0,plan={},free=false){
+ function apply(seconds=0,plan={},free=false,performance=null){
+  if(performance){
+   if(map.blink)map.blink.weight=performance.blink;
+   if(map.blinkRight)map.blinkRight.weight=0;
+   if(map.blinkLeft)map.blinkLeft.weight=0;
+   if(map.aa)map.aa.weight=performance.aa;
+   if(map.ih)map.ih.weight=0;
+  }
   if(strength!==1)for(const exp of auto)exp.weight*=strength;
   let smile=0,relax=0;
   if(split){
@@ -71,7 +78,9 @@ export function portraitMixer(manager,initial){
   const still=plan.still||plan.amount===0;
   // Single inhales, not a speech cycle. The second peak doubles as
   // the editor's held close-up. Preserve negative corrections and stills.
-  if(!still||closed){
+  if(performance&&!closed){
+   if(map.ih&&!weights.has(map.ih))map.ih.weight=performance.ih*strength;
+  }else if(!still||closed){
    const open=closed?0:.74*beat(t,.74,1.04,1.18,1.66)+beat(t,13.27,13.62,13.76,14.10);
    const vowel=map.aa;
    let hasShape=false;

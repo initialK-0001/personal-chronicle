@@ -199,7 +199,7 @@ final class VrmShowcase {
                 $s['live']=$s['draft'];
             }elseif($action==='upload'||$action==='save'){
                 $motion=$options['motion']??'auto';$color=$options['color']??'mint';
-                if(!in_array($motion,['auto','wave','turn','calm'],true)||!in_array($color,self::BACKGROUNDS,true))throw new Failure('演出を確認してください');
+                if(!in_array($motion,['auto','wave','turn','calm','orbit'],true)||!in_array($color,self::BACKGROUNDS,true))throw new Failure('演出を確認してください');
                 $acting=self::acting($options,$s['draft']);
                 $contact=array_key_exists('eyeContact',$options)?$options['eyeContact']:($s['draft']['eyeContact']??false);
                 if(!is_bool($contact))throw new Failure('目線の指定を確認してください',422);
@@ -237,7 +237,7 @@ final class VrmShowcase {
         return str_replace('</head>','<link rel="stylesheet" href="/vrm/stage.css"><script type="module" src="/vrm/stage.js"></script></head>',$html);
     }
     public static function route(Store $store,array $config,string $method,string $path):void {
-        if ($method==='GET'&&preg_match('~^/vrm/(stage\.js|stage\.css|viewer\.js|preview\.js|direction\.js)$~D',$path,$m)){
+        if ($method==='GET'&&preg_match('~^/vrm/(stage\.js|stage\.css|viewer\.js|orbit-reach\.js|preview\.js|direction\.js)$~D',$path,$m)){
             header('Content-Type: '.(str_ends_with($path,'.css')?'text/css':'text/javascript').'; charset=UTF-8');
             readfile(__DIR__.'/../ui/vrm/'.$m[1]);exit;
         }

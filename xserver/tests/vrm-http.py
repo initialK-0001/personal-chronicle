@@ -167,6 +167,14 @@ with tempfile.TemporaryDirectory() as folder:
         call(path+'/save',{'face':[]},rev=rev+5)
         call(path+'/publish',{'confirm':True},rev=rev+6)
         assert 'face' not in call(pub,anon=True)['item']
+        assert 'value="orbit"' in desk
+        assert len(call('/vrm/orbit-reach.js',anon=True,raw=True))>500000
+        before=call(pub,anon=True)['item']
+        call(path+'/save',{'motion':'bogus','color':'mint'},rev=rev+7,code=400)
+        saved=call(path+'/save',{'motion':'orbit','color':'mint'},rev=rev+7)
+        assert saved['draft']['motion']=='orbit' and call(pub,anon=True)['item']==before
+        call(path+'/publish',{'confirm':True},rev=rev+8)
+        assert call(pub,anon=True)['item']['motion']=='orbit'
         post(version,'unpublish',2);call(view,b'x',anon=True,code=404);call(pub+tail,anon=True,code=404)
         print('VRMの登録・認証・公開前後・改稿・競合・非公開・親の公開範囲を確認',len(m))
     finally:

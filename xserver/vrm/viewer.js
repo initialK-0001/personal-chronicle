@@ -1,3 +1,4 @@
+import {loadOrbit,orbitRig,orbitShot,orbitCue} from './orbit.js';
 import * as T from 'three';
 import {GLTFLoader} from 'three/addons/loaders/GLTFLoader.js';
 import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
@@ -21,7 +22,7 @@ export async function viewer(host,buffer,options){
  vrm.scene.traverse(o=>{if(o.isMesh)o.frustumCulled=false});
  const portrait=portraitMixer(vrm.expressionManager,options.face);
  const drive=poseDriver(vrm),updateModel=gazeDriver(vrm);
- const gestures=gestureDriver(vrm);
+ const gestures=gestureDriver(vrm),rig=orbitRig(vrm);
  let base=sequence(options.motion),plan=direct(base,options.direction);
  let contact=options.direction?.eyeContact??options.eyeContact??false;
  drive(0,plan);vrm.update(0);vrm.scene.updateMatrixWorld(true);
@@ -54,6 +55,30 @@ export async function viewer(host,buffer,options){
  const reduced=matchMedia('(prefers-reduced-motion: reduce)').matches;
  let target=new T.Vector3();
  let quality=1,slow=0,fast=0;
+ // Bind the optional clip only on explicit selection. Ignore stale asynchronous loads.
+ let reach=null,waiting=false,ticket=0;
+ function clearReach(){
+  rig.restore();
+  const ih=vrm.expressionManager?.getExpression('ih');
+  if(ih)ih.weight=0;
+ }
+ function selectReach(){
+  const request=++ticket;
+  if(reach){clearReach();reach=null}
+  waiting=options.motion==='orbit';
+  if(!waiting)return;
+  stamp.textContent='動きを読み込んでいます';
+  loadOrbit().then(clip=>{
+   if(disposed||request!==ticket)return;
+   reach=rig.bind(clip);waiting=false;
+   vrm.springBoneManager?.reset();
+   sync();
+  }).catch(()=>{
+   if(disposed||request!==ticket)return;
+   stamp.textContent='動きを読み込めませんでした。「最初から」で再試行';
+  });
+ }
+ selectReach();
  function camera(v){
   const y=v.scale<.95?face+h*(v.focus-.88):floor+h*v.focus;
   const size=h*Math.max(v.scale,faceScale)*Math.max(1,.55/cam.aspect);
@@ -96,6 +121,7 @@ export async function viewer(host,buffer,options){
   if(free){
    orbit.reset();camera({yaw:0,pitch:0,focus:.5,scale:1.18});orbit.target.copy(target);orbit.update();
   }else{
+   if(waiting)selectReach();
    elapsed=0;base=sequence(options.motion);plan=direct(base,options.direction);playing=true;
    vrm.springBoneManager?.reset();
   }
@@ -111,7 +137,7 @@ export async function viewer(host,buffer,options){
  visible.observe(stage);on(document,'visibilitychange',()=>{last=0;schedule()});
  function schedule(){if(!disposed&&active&&!document.hidden&&!frame)frame=requestAnimationFrame(update)}
  function update(now){
-  frame=0;if(!active||disposed||document.hidden)return;
+  frame=0;if(waiting||!active||disposed||document.hidden)return;
   if(!dirty&&last&&now-last<31){schedule();return}
   // Camera and poses run in real time. Only spring physics needs a bounded step.
   const delta=playing&&last?(now-last)/1000:0;
@@ -124,15 +150,20 @@ export async function viewer(host,buffer,options){
     slow=fast=0;renderer.setPixelRatio(ratio*quality);
    }
   }
-  const s=elapsed%duration,v=portraitView?{label:'顔の動き',yaw:0,scale:.34,focus:.88,pitch:.025}:shot(s,plan);
+  const activeReach=reach&&!plan.still;
+  const s=elapsed%duration,v=portraitView?{label:'顔の動き',yaw:0,scale:.34,focus:.88,pitch:.025}:activeReach?orbitShot(s):shot(s,plan);
   dirty=false;
   if(free)orbit.update();
   drive(s,plan,v.yaw,free);
-  portrait.apply(s,plan,free);
-  gestures.pose(s,plan,free,portrait.glance);
+  if(activeReach){
+   portrait.apply(s,plan,free,reach(s));
+  }else{
+   portrait.apply(s,plan,free);
+   gestures.pose(s,plan,free,portrait.glance);
+  }
   if(!free)camera(v);
   updateModel(cam,contact,dt);
-  gestures.gaze();
+  if(!activeReach)gestures.gaze();
   const text=free?'自由視点':v.label;
   if(stamp.textContent!==text)stamp.textContent=text;
   bar.style.transform='scaleX('+(free?0:s/duration)+')';
@@ -145,13 +176,14 @@ export async function viewer(host,buffer,options){
  on(window,'pagehide',e=>{if(!e.persisted)dispose()});
  sync();
  function setDirection(direction){
+  if(reach&&direction?.amount==='still')clearReach();
   options.direction=direction;plan=direct(base,direction);contact=direction?.eyeContact??false;sync();
  }
  function setMotion(motion,direction=options.direction){
-  portraitView=false;options.motion=motion;free=false;elapsed=0;base=sequence(motion);playing=!reduced;setDirection(direction);
+  portraitView=false;options.motion=motion;free=false;elapsed=0;base=sequence(motion);playing=!reduced;selectReach();vrm.springBoneManager?.reset();setDirection(direction);
  }
  function seek(seconds,animateFace=false){
-  portraitView=animateFace;elapsed=seconds;free=false;playing=animateFace;vrm.springBoneManager?.reset();sync();
+  portraitView=animateFace;elapsed=options.motion==='orbit'&&!plan.still?orbitCue(seconds):seconds;free=false;playing=animateFace;vrm.springBoneManager?.reset();sync();
  }
  function setFace(values){portrait.set(values);dirty=true;schedule()}
  return {dispose,setMotion,setDirection,seek,expressions:portrait.list,setFace};
