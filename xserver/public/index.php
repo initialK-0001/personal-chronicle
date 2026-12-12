@@ -175,6 +175,18 @@ try {
         if(!is_int($input['revision']??null)||!is_string($input['action']??null))throw new Chronicle\Failure('操作を確認してください');
         $contact->change((int)$m[1],$input['revision'],$input['action']);respond(['saved'=>true]);
     }
+    if ($path==='/admin/legacy-browser.js' && $method==='GET') {
+        header('Content-Type: text/javascript'); readfile(__DIR__.'/../ui/legacy-browser.js'); exit;
+    }
+    if (in_array($path,['/api/admin/legacy-browse','/api/admin/legacy-characters','/api/admin/legacy-memories'],true)) {
+        require_once __DIR__.'/../src/LegacyMemory.php';
+        session_write_close();
+        $memory=new Chronicle\LegacyMemory($store,$legacy);
+        if ($method==='GET' && $path==='/api/admin/legacy-browse') respond($memory->browse($_GET));
+        if ($method==='GET' && $path==='/api/admin/legacy-memories') respond($memory->memories($_GET['character']??null));
+        if ($method==='POST' && $path==='/api/admin/legacy-characters') respond($memory->save($input));
+        throw new Chronicle\Failure('未対応の操作です',405);
+    }
     $legacyEditor=new Chronicle\LegacyEditor($store,$legacy);
     if($path==='/admin/legacy-edit'&&$method==='GET')serveHTML(file_get_contents(__DIR__.'/../ui/legacy-admin.html'));
     if($path==='/legacy-admin.js'&&$method==='GET'){header('Content-Type: text/javascript');readfile(__DIR__.'/../ui/legacy-admin.js');exit;}

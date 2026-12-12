@@ -1,3 +1,123 @@
 <!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><meta name="robots" content="noindex,nofollow"><title>旧記事の編集 | Brand-new TOKYO</title><link rel="stylesheet" href="/style.css"><style>
-#legacyEditor label{display:block;margin:16px 0}#legacyTitle{width:100%;box-sizing:border-box;font:inherit;padding:10px}.legacy-tools{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}#legacyBody{border:1px solid #aaa;padding:16px;min-height:300px;overflow-wrap:anywhere}#legacyBody:focus{outline:2px solid #32934b}#legacyList a{display:block;padding:16px 0;border-bottom:1px solid #ddd}#legacyList time{display:block;margin-top:6px;font-size:13px;color:#666}#legacyPreview{border-top:1px solid #aaa;margin-top:24px;padding-top:20px}#legacySearch{width:100%;padding:10px;box-sizing:border-box}#thumbnailSettings{margin:20px 0;border:1px solid #ddd;padding:14px}#thumbnailPreview{max-width:180px;max-height:140px;object-fit:contain}#thumbnailSettings button{margin:4px 8px 4px 0}#thumbnailSettings p{font-size:13px;color:#666}#legacyBody iframe{pointer-events:none;max-width:100%}
-</style></head><body><div class="masthead"><header><a class="brand" href="/admin">Brand-new TOKYO 管理</a></header></div><main class="legacy-article"><h1>旧記事</h1><p id="status" role="status">読み込み中</p><section id="legacyListing"><label>記事を探す<input id="legacySearch" type="search"></label><fieldset id="dateFilter" class="date-filter"></fieldset><div id="legacyList"></div><p id="legacyEmpty" hidden>該当する投稿はありません</p></section><section id="legacyEditor" hidden><a href="/admin/legacy-edit">旧記事の一覧へ</a><label>タイトル<input id="legacyTitle"></label><fieldset id="thumbnailSettings"><legend>サムネイル</legend><img id="thumbnailPreview" alt="現在のサムネイル" hidden><p id="thumbnailHint"></p><button id="changeThumbnail">サムネイルを変更</button><button id="automaticThumbnail">本文先頭の画像を使う</button><input id="thumbnailFile" type="file" accept="image/jpeg,image/png,image/webp" hidden><p>下書き保存では公開画像は変わりません。「公開内容を更新」で反映します。</p></fieldset><div class="legacy-tools"><button data-command="bold">太字</button><button data-command="formatBlock" data-value="h2">見出し</button><button data-command="formatBlock" data-value="p">本文</button><button data-command="formatBlock" data-value="blockquote">引用</button><button id="addLink">リンク</button><button id="addImage">画像を追加</button><input id="imageFile" type="file" accept="image/jpeg,image/png,image/webp" hidden></div><div id="legacyBody" class="rendered" contenteditable="true" role="textbox" aria-label="本文" aria-multiline="true"></div><div class="legacy-tools"><button id="saveDraft">下書きを保存</button><button id="preview">プレビュー</button><button id="release">公開内容を更新</button><button id="unpublish">非公開にする</button><a id="historyLink" target="_blank" rel="noopener">改訂履歴</a><a id="publicLink" target="_blank" rel="noopener">公開ページ</a></div><section id="legacyPreview" class="rendered" hidden></section></section></main><script type="module" src="/legacy-admin.js"></script></body></html>
+#legacyEditor label{display:block;margin:16px 0}#legacyTitle{width:100%;box-sizing:border-box;font:inherit;padding:10px}.legacy-tools{display:flex;gap:8px;flex-wrap:wrap;margin:12px 0}#legacyBody{border:1px solid #aaa;padding:16px;min-height:300px;overflow-wrap:anywhere}#legacyBody:focus{outline:2px solid #32934b}#legacyPreview{border-top:1px solid #aaa;margin-top:24px;padding-top:20px}#legacySearch{width:100%;padding:10px;box-sizing:border-box}#thumbnailSettings{margin:20px 0;border:1px solid #ddd;padding:14px}#thumbnailPreview{max-width:180px;max-height:140px;object-fit:contain}#thumbnailSettings button{margin:4px 8px 4px 0}#thumbnailSettings p{font-size:13px;color:#666}#legacyBody iframe{pointer-events:none;max-width:100%}
+
+[hidden]{display:none!important}
+#legacyListing .sidebar{padding-block:0}
+#legacyListing .browse-nav{margin-bottom:12px;display:flex;gap:4px}
+#legacyListing .browse-nav button{font-size:14px;padding:9px 12px}
+.legacy-filters,.memory-bar,.bulk,.picker-actions,.picker-title,.memory-group{display:flex;gap:10px;align-items:center;flex-wrap:wrap}
+.legacy-filters label{flex:1 1 160px;min-width:0;font-size:13px;color:#4b564f}
+.legacy-filters select,#pickerSearch{display:block;width:100%;min-width:0;margin-top:5px;background:white;color:var(--ink);font-size:15px;border:1px solid #bdc9c1;border-radius:5px;padding:9px}
+#legacyListing #dateFilter{margin:10px 0;padding:8px 0;border:none}
+#legacyListing .resulthead{margin-block:12px}
+#status{padding:0 16px;margin:14px auto;max-width:1152px}
+#status:empty{display:none}
+.memory-bar,.bulk{font-size:14px;color:#48594d;line-height:1.55;border-radius:7px;background:#f2f7f3;padding:10px 12px}
+.memory-bar{grid-column:1/-1;cursor:default;margin-top:14px;overflow-wrap:anywhere}
+.memory-bar label,.bulk label,.option{display:flex;gap:6px;align-items:center;cursor:pointer}
+.memory-bar input,.bulk input,.option input{width:18px;height:18px;accent-color:var(--accent);margin:0;flex-shrink:0}
+.memory-group{margin-left:auto}
+.memory-bar a{color:var(--accent);font-weight:bold;padding:5px 2px}
+.memory-bar button,.bulk button,#characterPicker button,#prevLegacy,#moreLegacy{border:1px solid #aec8b4;color:#205d35;background:white;border-radius:6px;padding:8px 12px;font-weight:bold}
+.memory-bar button:hover,.bulk button:hover,#characterPicker button:hover,#prevLegacy:hover,#moreLegacy:hover{background:#e3f5e8}
+.memory-bar button.link-character,#characterPicker #saveCharacter{background:#25633b;color:white;border-color:#25633b}
+.memory-bar button.link-character:hover,#characterPicker #saveCharacter:hover{background:#184927}
+.memory-bar .tag{color:#184927;background:#daeede;border-radius:4px;padding:4px 8px}
+.memory-bar .private{color:#873c0a;font-weight:bold}
+.bulk{position:sticky;top:0;z-index:3;background:white;border:1px solid #d3dfd6;margin-bottom:4px}
+.bulk:has(#bulkActions:not([hidden])){box-shadow:0 3px 10px #18352015}
+#bulkActions{display:flex;gap:6px;flex-wrap:wrap}
+#prevLegacy,#moreLegacy{display:block;width:min(80%,420px);margin:14px auto!important}
+#characterPicker{width:min(94vw,530px);max-height:88dvh;padding:22px;border:0;border-radius:14px;color:#223328;box-shadow:0 10px 40px #0002}
+#characterPicker[open]{display:flex;flex-direction:column;gap:12px}
+#characterPicker::backdrop{background:#10241875}
+#characterPicker h2{margin:0;font-size:20px}
+#characterPicker p{margin:0;line-height:1.55}
+#pickerSearch{font-size:16px;margin:0}
+#pickedNames{color:#205d35;max-height:10vh;overflow:auto;font-weight:bold}
+#characterOptions{min-height:60px;overflow:auto;overscroll-behavior:contain;border-block:1px solid var(--line)}
+.option{min-height:43px;padding:8px;font-size:15px;overflow-wrap:anywhere}
+.option:hover,.option:has(:checked){background:#eef8f1}
+.picker-actions{justify-content:flex-end}
+#clearCharacter{margin-right:auto}
+#pickerError{color:#9f2a21}
+#memoryNotice{position:fixed;bottom:24px;left:50%;transform:translateX(-50%);z-index:4;background:#154529;color:white;padding:12px 20px;border-radius:9px;max-width:94%;pointer-events:none}
+#memoryNotice:empty{display:none}
+@media(max-width:600px){
+ #legacyListing .browse-nav button{padding:9px 7px;font-size:13px}
+ .legacy-filters label{flex-basis:40%}.legacy-filters select{font-size:16px}
+ #legacyListing .sidebar{padding-inline:0}.memory-group{width:100%;margin:0;gap:7px}
+ .memory-bar{gap:8px;padding:10px}.memory-bar button{margin-left:auto}
+ #characterPicker{padding:14px}.picker-actions{gap:5px}#characterPicker button{padding:9px}
+}
+#legacyListing #dateFilter button{width:auto}
+#legacyListing #dateFilter legend{position:absolute;width:1px;height:1px;overflow:hidden;clip-path:inset(100%)}
+#legacyListing #dateFilter .hint{margin:0}
+#legacyListing .legacy-filters select{margin-inline:0}
+#legacyListing .sidebar{border-radius:8px}
+#filterPanel summary{cursor:pointer;color:var(--accent);padding:10px 0;font-weight:bold;overflow-wrap:anywhere}
+#characterPicker > :not(#characterOptions){flex-shrink:0}
+#characterPicker #pickerError:empty{display:none}
+#feed article{scroll-margin-top:85px;cursor:pointer}
+#feed .memory-bar{cursor:default}
+@media(min-width:801px){
+ #filterPanel summary{display:none}
+ #legacyListing #filterPanel{display:flex;align-items:end;gap:15px}
+ #filterPanel::details-content{display:contents}
+ #legacyListing .legacy-filters{flex:1;min-width:0}
+ #legacyListing .legacy-filters label{flex-basis:120px}
+ #legacyListing #dateFilter{margin:0;padding:0;gap:7px}
+ #legacyListing #dateFilter .hint{display:none}
+ #legacyListing .sidebar{padding:14px 16px 18px}
+ #legacyListing .resulthead{margin-top:0}
+}
+@media(max-width:800px){
+ #legacyListing .sidebar{padding:10px 12px 6px}
+ #legacyListing .resulthead{margin-top:0}
+ #legacyListing .browse-nav{margin-bottom:2px}
+ #legacyListing #dateFilter{gap:6px}
+ #legacyListing .browse-nav button{padding:8px 6px}
+ #legacyListing .legacy-filters select{margin-left:0}
+ #legacyListing .legacy-filters label{min-width:115px}
+ #feed article{scroll-margin-top:130px}
+}
+@media(max-height:500px){
+ #characterPicker{padding:10px;gap:5px}
+ #characterPicker #pickerHelp{display:none}
+ #characterPicker h2{font-size:16px}
+}
+</style></head><body>
+<div class="masthead"><header><a class="brand" href="/admin">Brand-new <strong>TOKYO</strong> 管理</a>
+<form id="searchForm" hidden><input id="legacySearch" type="search" maxlength="260" aria-label="旧記事を検索" placeholder="本文・タイトル・タグを検索"><button type="submit">検索</button></form>
+</header></div>
+<p id="status" role="status">読み込み中</p>
+<div class="layout public-layout" id="legacyListing" hidden>
+ <aside class="sidebar">
+  <div class="resulthead"><h1>旧記事</h1><a href="/admin">管理画面へ</a></div>
+  <nav class="browse-nav" aria-label="表示する記事"><button data-view="">すべて</button><button data-view="images">画像を含む投稿</button><button data-view="articles">文章のみ</button></nav>
+  <details id="filterPanel" open><summary>投稿元・キャラ・公開状態・年月で絞り込む</summary>
+  <div class="legacy-filters">
+   <label>投稿元<select id="source"><option value="">すべての投稿元</option></select></label>
+   <label>キャラクター<select id="character"><option value="">すべての記事</option><option value="none">未設定</option><option value="linked">設定済み</option></select></label>
+   <label>公開状態<select id="visibility"><option value="">すべて</option><option value="public">公開</option><option value="private">非公開</option></select></label>
+  </div>
+  <fieldset id="dateFilter" class="date-filter"></fieldset></details>
+ </aside>
+ <main>
+  <div class="bulk"><label><input type="checkbox" id="selectAll">表示中を選択</label><span id="bulkCount">複数選択でキャラを一括設定</span>
+   <div id="bulkActions" hidden><button id="bulkAdd">キャラを追加</button><button id="bulkRemove">キャラを外す</button><button id="bulkCancel">選択解除</button></div>
+  </div>
+  <section id="feed" class="feed timeline"></section><p id="legacyEmpty" hidden>該当する投稿はありません</p>
+  <button id="moreLegacy" hidden>さらに表示</button>
+ </main>
+</div>
+<main class="legacy-article" id="editingPage" hidden><h1>旧記事の編集</h1><section id="legacyEditor" hidden><a href="/admin/legacy-edit">旧記事の一覧へ</a><div id="editorCharacters" class="memory-bar"></div><label>タイトル<input id="legacyTitle"></label><fieldset id="thumbnailSettings"><legend>サムネイル</legend><img id="thumbnailPreview" alt="現在のサムネイル" hidden><p id="thumbnailHint"></p><button id="changeThumbnail">サムネイルを変更</button><button id="automaticThumbnail">本文先頭の画像を使う</button><input id="thumbnailFile" type="file" accept="image/jpeg,image/png,image/webp" hidden><p>下書き保存では公開画像は変わりません。「公開内容を更新」で反映します。</p></fieldset><div class="legacy-tools"><button data-command="bold">太字</button><button data-command="formatBlock" data-value="h2">見出し</button><button data-command="formatBlock" data-value="p">本文</button><button data-command="formatBlock" data-value="blockquote">引用</button><button id="addLink">リンク</button><button id="addImage">画像を追加</button><input id="imageFile" type="file" accept="image/jpeg,image/png,image/webp" hidden></div><div id="legacyBody" class="rendered" contenteditable="true" role="textbox" aria-label="本文" aria-multiline="true"></div><div class="legacy-tools"><button id="saveDraft">下書きを保存</button><button id="preview">プレビュー</button><button id="release">公開内容を更新</button><button id="unpublish">非公開にする</button><a id="historyLink" target="_blank" rel="noopener">改訂履歴</a><a id="publicLink" target="_blank" rel="noopener">公開ページ</a></div><section id="legacyPreview" class="rendered" hidden></section></section></main>
+<dialog id="characterPicker" aria-labelledby="pickerHeading">
+ <h2 id="pickerHeading">キャラを設定</h2>
+ <p id="pickerHelp"></p><input type="search" aria-label="キャラ名で検索" placeholder="キャラ名で検索" id="pickerSearch" autofocus>
+ <p id="pickedNames" aria-live="polite"></p><div id="characterOptions"></div>
+ <p id="pickerError" role="alert"></p>
+ <div class="picker-actions"><button id="clearCharacter">すべて外す</button><button id="cancelCharacter">キャンセル</button><button id="saveCharacter">保存</button></div>
+</dialog>
+<div id="memoryNotice" role="status"></div>
+<script type="module" src="/legacy-admin.js?v=20261212m1"></script></body></html>

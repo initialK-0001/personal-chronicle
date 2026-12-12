@@ -11,6 +11,8 @@ final class Store {
     public PDO $db;
     public function __construct(PDO $db) {$this->db=$db;$db->setAttribute(PDO::ATTR_ERRMODE,PDO::ERRMODE_EXCEPTION);$db->setAttribute(PDO::ATTR_DEFAULT_FETCH_MODE,PDO::FETCH_ASSOC);}
     public function initialize(): void {
+        require_once __DIR__.'/LegacyMemory.php';
+        LegacyMemory::initialize($this->db);
         require_once __DIR__.'/Works.php';
         (new Works($this))->initialize();
         require_once __DIR__.'/Dialogues.php';
