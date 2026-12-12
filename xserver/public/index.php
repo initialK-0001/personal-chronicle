@@ -63,14 +63,14 @@ try {
         header('Content-Type: text/plain; charset=UTF-8');if($method==='GET')echo $sellers;exit;
     }
     $catalogue = static function (?array $keys=null) use ($store,$legacy,$cards): array {
-        if ($keys===null) return array_merge($store->publicPosts(),$legacy->posts(),$cards());
+        if ($keys===null) return array_merge(Chronicle\PublicCharacters::feed($store,$legacy),$cards());
         $legacyIds=[]; $withDialogs=false;
         foreach ($keys as $key) {
             if (preg_match('/^legacy-([1-9][0-9]{0,18})$/D',$key,$m)) $legacyIds[]=$m[1];
             if (str_starts_with($key,'dialogue-')) $withDialogs=true;
         }
         $wanted=array_fill_keys($keys,true);
-        return array_filter(array_merge($store->publicPosts(),$legacy->posts($legacyIds),$withDialogs?$cards():[]),fn($p)=>isset($wanted[$p['id']]));
+        return array_filter(array_merge(Chronicle\PublicCharacters::feed($store,$legacy,$legacyIds),$withDialogs?$cards():[]),fn($p)=>isset($wanted[$p['id']]));
     };
     if ($method==='GET' && preg_match('~^/works/([1-9][0-9]*)/versions$~D',$path,$match)) {
         $gallery = new Chronicle\Gallery($store->publicPosts());
@@ -87,7 +87,11 @@ try {
         $gallery = new Chronicle\Gallery($catalogue($left!=='' && $right!=='' ? [$left,$right] : null));
         serveHTML($gallery->rediscover(Chronicle\Gallery::param('mode'),$left,$right,Chronicle\Gallery::param('q'),$page()),true);
     }
-    if($method==='GET'&&$path==='/works')serveHTML($works->page($store->publicPosts(),$config['origin']),true);
+    if($method==='GET'&&$path==='/works'){
+        $posts=$store->publicPosts();
+        (new Chronicle\PublicCharacters($store,$posts))->annotate($posts);
+        serveHTML($works->page($posts,$config['origin']),true);
+    }
     if($method==='GET'&&preg_match('~^/works/([1-9][0-9]*)$~D',$path,$wm)){
         foreach($works->published($store->publicPosts()) as $w)if($w['id']===$wm[1]){header('Location: '.$w['url'],true,302);exit;}
         throw new Chronicle\Failure('作品がありません',404);
@@ -96,7 +100,7 @@ try {
     if($path==='/api/public/comments'&&$method==='GET')respond(['comments'=>$comments->published(is_string($_GET['post']??null)?$_GET['post']:'')]);
     if($path==='/api/public/posts'){
         if($method!=='GET')throw new Chronicle\Failure('未対応の操作です',405);
-        respond(['posts'=>array_merge($store->publicPosts(),$legacy->posts(),$cards())]);
+        respond(['posts'=>array_merge(Chronicle\PublicCharacters::feed($store,$legacy),$cards())]);
     }
     if(preg_match('~^/api/public/images/([a-f0-9]{64})$~D',$path,$m)&&$method==='GET')(new Chronicle\Media($store,$config['images']??''))->serve($m[1],true,$legacy->referencesImage($m[1]));
     if($method==='GET'&&str_starts_with($path,'/wp-content/uploads/'))$legacy->media($path,$config['legacy_uploads']??'');
@@ -107,18 +111,24 @@ try {
     if($method==='GET'&&$path==='/login')serveHTML(file_get_contents(__DIR__.'/../ui/login.html'));
     if($method==='GET'&&$path==='/'){
         if(isset($_GET['wpdmdl']))$legacy->download((int)$_GET['wpdmdl'],$config['legacy_uploads']??'');
-        $posts=$store->publicPosts();$selected=null;
+        $posts=$store->publicPosts();
+        $characters=new Chronicle\PublicCharacters($store,$posts);
+        $characters->annotate($posts);
+        $selected=null;
         if(isset($_GET['post'])){if(!is_string($_GET['post']))throw new Chronicle\Failure('記事がありません',404);foreach($posts as $p)if($p['id']===$_GET['post'])$selected=$p;if(!$selected)throw new Chronicle\Failure('記事がありません',404);}
-        $html=Chronicle\Web::page(file_get_contents(__DIR__.'/../ui/index.html'),array_merge($posts,$legacy->posts(),$cards()),$config['origin'],$selected,'',$_GET);
-        if($selected)$html=str_replace('</article>',$works->navigation($selected['id'],$posts).'</article>',$html);
+        $html=Chronicle\Web::page(file_get_contents(__DIR__.'/../ui/index.html'),array_merge($posts,$characters->archive($legacy),$cards()),$config['origin'],$selected,'',$_GET);
+        if($selected)$html=str_replace('</article>',$works->navigation($selected['id'],$posts,$characters->related($legacy,$selected['id'])).'</article>',$html);
         serveHTML($html,true);
     }
     if($method==='GET'&&rtrim($path,'/')==='/contact-form'){
         if(!$legacy->find('/contact-form'))throw new Chronicle\Failure('見つかりません',404);
         serveHTML(str_replace('</head>','<link rel="canonical" href="'.Chronicle\Web::escape($config['origin'].'/contact-form').'"></head>',file_get_contents(__DIR__.'/../ui/contact.html')),true);
     }
-    if($method==='GET'&&($r=$legacy->find($path))){$html=$legacy->page($r);$html=str_replace('</head>','<link rel="canonical" href="'.Chronicle\Web::escape(Chronicle\Web::url($config['origin'],$r['path'])).'"></head>',$html);serveHTML($html,true);}
-    if($method==='GET'&&($category=$legacy->category($path))){$html=Chronicle\Web::page(file_get_contents(__DIR__.'/../ui/index.html'),array_merge($store->publicPosts(),$legacy->posts()),$config['origin'],null,$category['name'],$_GET);$html=str_replace('</head>','<link rel="canonical" href="'.Chronicle\Web::escape(Chronicle\Web::url($config['origin'],$category['path'])).'"></head>',$html);serveHTML($html,true);}
+    if($method==='GET'&&($r=$legacy->find($path))){
+        $characters=new Chronicle\PublicCharacters($store,$store->publicPosts());
+        $html=$legacy->page($r,$characters->forLegacy((int)$r['legacy_id']));
+        $html=str_replace('</head>','<link rel="canonical" href="'.Chronicle\Web::escape(Chronicle\Web::url($config['origin'],$r['path'])).'"></head>',$html);serveHTML($html,true);}
+    if($method==='GET'&&($category=$legacy->category($path))){$html=Chronicle\Web::page(file_get_contents(__DIR__.'/../ui/index.html'),Chronicle\PublicCharacters::feed($store,$legacy),$config['origin'],null,$category['name'],$_GET);$html=str_replace('</head>','<link rel="canonical" href="'.Chronicle\Web::escape(Chronicle\Web::url($config['origin'],$category['path'])).'"></head>',$html);serveHTML($html,true);}
     if(!str_starts_with($path,'/api/')&&!str_starts_with($path,'/admin')&&!in_array($path,['/comments-admin.js','/legacy-admin.js','/contact-admin.js','/works-admin.js'],true))throw new Chronicle\Failure('見つかりません',404);
     $auth=new Chronicle\Auth($store,$config);$auth->start();
     if($path==='/api/session'&&$method==='GET')respond(['authenticated'=>$auth->loggedIn(),'csrf'=>$_SESSION['csrf']]);

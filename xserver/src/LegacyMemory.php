@@ -30,7 +30,7 @@ final class LegacyMemory {
     }
 
     // Older installations can contain a packed gallery before state() exposes characterWorks.
-    private static function importedCatalogue(array $posts): array {
+    public static function importedCatalogue(array $posts): array {
         $list=[];
         foreach ($posts as $p) {
             if (empty($p['vroidHub']) || !Works::eligible($p)) continue;
@@ -46,7 +46,8 @@ final class LegacyMemory {
             }
             foreach ($groups as $name=>$map) {
                 $keys=array_keys($map);sort($keys,SORT_STRING);
-                $list[]=['key'=>$keys[0],'aliases'=>$keys,'name'=>(string)$name];
+                $list[]=['key'=>$keys[0],'aliases'=>$keys,'name'=>(string)$name,'intro'=>null,
+                    'url'=>'/exhibitions/'.$p['id'].'?character='.substr($keys[0],strrpos($keys[0],'-')+1)];
             }
         }
         return $list;

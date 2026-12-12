@@ -104,9 +104,21 @@ final class Store {
             $this->db->commit();return $next;
         }catch(\Throwable $e){if($this->db->inTransaction())$this->db->rollBack();throw $e;}
     }
-    public function publicPosts():array {
+    public function publicPosts(bool $includeHubItems=false):array {
         $rows=$this->db->query("SELECT id,snapshot_json,published_at,updated_at FROM chronicle_posts WHERE visibility='public' ORDER BY published_at DESC,id DESC")->fetchAll();
         $result=array_map(function($r){$p=json_decode($r['snapshot_json'],true,512,JSON_THROW_ON_ERROR);return ['id'=>(string)$r['id'],'title'=>$p['title'],'tags'=>$p['tags'],'work'=>$p['work']??null,'isExhibition'=>isset($p['exhibition']),'blocks'=>array_map(function($b){unset($b['id']);if($b['type']==='image')$b['src']=str_replace('/api/images/','/api/public/images/',$b['src']);return $b;},$p['blocks']),'date'=>$r['published_at'],'updatedAt'=>$r['updated_at']];},$rows);
+        require_once __DIR__.'/LegacyMemory.php';
+        foreach ($rows as $i=>$row) {
+            $snapshot=json_decode($row['snapshot_json'],true,512,JSON_THROW_ON_ERROR);
+            if (!isset($snapshot['vroidHub'])) continue;
+            $snapshot['id']=(string)$row['id'];
+            $works=LegacyMemory::importedCatalogue([$snapshot]);
+            foreach ($works as &$w) foreach ($result as $p)
+                if (($p['work']['role']??null)==='work' && in_array($p['work']['character']??'', $w['aliases'],true))
+                    $w['intro']=$p['id'];
+            unset($w);
+            $result[$i]['characterWorks']=$works;
+        }
         $visible=[];foreach((new Works($this))->published($result) as $w)$visible[$w['id']]=true;
         foreach($result as &$post)if(($post['work']['parent']??null)!==null&&!isset($visible[$post['work']['parent']]))$post['work']=null;unset($post);
         return $result;

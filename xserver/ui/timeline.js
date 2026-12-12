@@ -112,6 +112,12 @@ export function adminStatusBadge(post){
 }
 const adminTime=new Intl.DateTimeFormat('ja-JP',{timeZone:'Asia/Tokyo',year:'numeric',month:'2-digit',day:'2-digit',hour:'2-digit',minute:'2-digit',hourCycle:'h23'});
 export const timelineDate=stamp=>/[T ]\d{2}:\d{2}/.test(stamp)?adminTime.format(new Date(stamp)):new Date(stamp).toLocaleDateString('ja-JP',{timeZone:'Asia/Tokyo'});
+export function characterLinks(post){
+ const links=(post.postCharacters||[]).filter(w=>/^\/exhibitions\/[0-9]+\?character=[0-9]+$/.test(w.url))
+  .map(w=>`<a href="${esc(w.url)}">${esc(w.name)}</a>`);
+ return links.length?`<div class="post-characters" aria-label="キャラクター">${links.join(' ')}</div>`:'';
+}
+
 // Use the resolved public character URL, including any merged character IDs.
 function characterCard(post,postURL){
  const url=esc(post.characterWork.url);
@@ -122,7 +128,7 @@ function characterCard(post,postURL){
  ).join('');
  return `<article data-post-id="${esc(post.id)}" class="timeline-post article-row character-intro" data-destination="${url}">
   <div class="entry-body">
-   <h2><a href="${url}">${title}</a></h2>
+   ${characterLinks(post)}<h2><a href="${url}">${title}</a></h2>
    <div class="timeline-content">${text}</div>
    <div class="postmeta"><span class="post-tags">${post.tags.map(esc).join(' / ')}</span><time datetime="${esc(post.date)}">${post.date?timelineDate(post.date):''}</time><a href="${esc(postURL)}#comments">コメント</a></div>
   </div>${photos}</article>`;
@@ -141,7 +147,7 @@ export function timelineHTML(post,url,admin=false){
  const content=admin?(excerpt?`<p>${esc(excerpt)}${info.length>400?'…':''}</p>`:''):videoProse(blocks,'',info.length>400);
  const body=content+(!article&&image?`<a class="post-image-link" href="${esc(url)}" aria-label="投稿全体を見る">${blockHTML(image)}</a>`:'');
  const thumbnail=article&&image?`<a class="article-thumbnail" href="${esc(url)}" aria-label="${esc(post.title||'投稿全体を見る')}"><img src="${esc(image.src)}" alt="${esc(image.alt||'投稿画像')}" loading="lazy"${(image.src.startsWith('https://vroid-hub.pximg.net/') || (admin && image.src===post.hubThumbnail))?' referrerpolicy="no-referrer"':''}></a>`:'';
- return `<article data-post-id="${esc(post.id)}" class="timeline-post ${article?'article-row':'short-post'} ${thumbnail?'has-thumbnail':''}" ${linked?`data-destination="${esc(url)}"`:''}>${thumbnail}<div class="entry-body">${post.sample?'<p class="hint">表示確認用の記事</p>':''}${admin&&!post.sample?adminStatusBadge(post):''}${heading}<div class="timeline-content">${body}</div><div class="postmeta">${info.truncated?`<a class="readmore" href="${esc(url)}">${info.images>1?'投稿全体を見る':'続きを読む'}</a>`:''}<span class="post-tags">${post.tags.map(esc).join(' / ')}</span><time datetime="${esc(stamp||'')}">${date}</time>${!admin?`<a href="${esc(url)}#comments">コメント</a>`:String()}</div></div>${admin&&!post.sample?`<div class="post-management">${post.visibility==='trash'?`<button data-restore="${esc(post.id)}">戻す</button>`:`<button data-edit="${esc(post.id)}">編集</button>${post.visibility==='public'?`<button data-unpublish="${esc(post.id)}">非公開にする</button>`:''}<button data-trash="${esc(post.id)}">削除</button>`}</div>`:''}</article>`;
+ return `<article data-post-id="${esc(post.id)}" class="timeline-post ${article?'article-row':'short-post'} ${thumbnail?'has-thumbnail':''}" ${linked?`data-destination="${esc(url)}"`:''}>${thumbnail}<div class="entry-body">${admin?'':characterLinks(post)}${post.sample?'<p class="hint">表示確認用の記事</p>':''}${admin&&!post.sample?adminStatusBadge(post):''}${heading}<div class="timeline-content">${body}</div><div class="postmeta">${!admin&&post.postCharacters?.length&&!linked?`<a class="readmore" href="${esc(url)}">投稿を見る</a>`:''}${info.truncated?`<a class="readmore" href="${esc(url)}">${info.images>1?'投稿全体を見る':'続きを読む'}</a>`:''}<span class="post-tags">${post.tags.map(esc).join(' / ')}</span><time datetime="${esc(stamp||'')}">${date}</time>${!admin?`<a href="${esc(url)}#comments">コメント</a>`:String()}</div></div>${admin&&!post.sample?`<div class="post-management">${post.visibility==='trash'?`<button data-restore="${esc(post.id)}">戻す</button>`:`<button data-edit="${esc(post.id)}">編集</button>${post.visibility==='public'?`<button data-unpublish="${esc(post.id)}">非公開にする</button>`:''}<button data-trash="${esc(post.id)}">削除</button>`}</div>`:''}</article>`;
 }
 
 // ポーズは作品集に含めない 投稿自体は保持する

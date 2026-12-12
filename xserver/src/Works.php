@@ -32,7 +32,7 @@ final class Works {
             if($r['role']==='work'||($r['role']==='version'&&isset($roots[$r['parent']])))$out[]=['id'=>(string)$p['id'],'parent_id'=>$r['parent'],'title'=>$p['title'],'url'=>'/?post='.rawurlencode((string)$p['id'])];
         }return $out;
     }
-    public function navigation(string $id,array $posts):string {
+    public function navigation(string $id,array $posts,array $archives=[]):string {
         $works=$this->published($posts);$byId=[];foreach($works as $w)$byId[$w['id']]=$w;
         $selected=null;foreach($posts as $p)if((string)$p['id']===$id)$selected=$p;
         if(!$selected)return '';
@@ -48,7 +48,12 @@ final class Works {
             if($versions)$html.='<h2>バージョン</h2><ul>'.implode('',array_map(fn($w)=>'<li>'.$link($w).'</li>',$versions)).'</ul>';
             $parents=array_merge([$id],array_column($versions,'id'));
             $related=array_values(array_filter($posts,fn($p)=>self::eligible($p)&&($p['work']['role']??null)==='related'&&in_array($p['work']['parent'],$parents,true)));
-            usort($related,fn($a,$b)=>strcmp($b['date']??'',$a['date']??''));
+            foreach ($archives as $card) {
+                if (self::eligible($card) && in_array($id,array_column($card['postCharacters']??[],'root'),true)) $related[]=$card;
+            }
+            $related=array_values(array_column($related,null,'id'));
+            usort($related,static fn($a,$b)=>(strtotime($b['date']??'')?:0)<=>(strtotime($a['date']??'')?:0)
+                ?:strnatcmp((string)$b['id'],(string)$a['id']));
             if($related)$html.='<h2>関連投稿</h2><section class="feed timeline">'.implode('',array_map([Web::class,'card'],$related)).'</section>';
         }
         return $html===''?'':'<nav class="work-navigation" aria-label="作品との関連">'.$html.'</nav>';

@@ -79,3 +79,17 @@ test('管理・未紐づけの作品・バージョン・関連投稿には通�
  assert.match(admin,/data-edit="1"/);assert.match(admin,/readmore/);
  assert.doesNotMatch(admin,/character-intro|最後まで/);
 });
+test('紐付けた全員を作品にリンクし、投稿への導線を残す',()=>{
+ const p={...post,id:'legacy-40',postCharacters:[
+   {root:'2',name:'花 & 空',url:'/exhibitions/1?character=11'},
+   {root:'vroid-1-12',name:'海',url:'/exhibitions/1?character=12'},
+   {name:'不明',url:'javascript:invalid'}
+ ]};
+ const html=timelineHTML(p,'/old/40');
+ assert.match(html,/href="\/exhibitions\/1\?character=11">花 &amp; 空/);
+ assert.match(html,/href="\/exhibitions\/1\?character=12">海/);
+ assert.doesNotMatch(html,/javascript:/);
+ assert.match(html,/href="\/old\/40">投稿を見る/);
+ assert.doesNotMatch(timelineHTML(post,'/?post=1'),/post-characters/);
+ assert.doesNotMatch(timelineHTML(p,'/admin',true),/post-characters/);
+});

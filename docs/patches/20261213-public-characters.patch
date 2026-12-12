@@ -1,0 +1,147 @@
+--- a/xserver/public/index.php
++++ b/xserver/public/index.php
+@@ -48,5 +48,9 @@
+         }
+         if ($public && $w && $model==='' && !$photoPage) {
+-            $associated=$works->navigation($w['intro']??$w['key'],$posts);
++            global $legacy;
++            $root=$w['intro']??$w['key'];
++            $characters=new Chronicle\PublicCharacters($store,$posts);
++            $characters->annotate($posts);
++            $associated=$works->navigation($root,$posts,$characters->related($legacy,$root));
+         }
+     }
+@@ -117,5 +121,5 @@
+     }
+     $catalogue = static function (?array $keys=null) use ($store,$legacy,$cards): array {
+-        if ($keys===null) return array_merge($store->publicPosts(true),$legacy->posts(),$cards());
++        if ($keys===null) return array_merge(Chronicle\PublicCharacters::feed($store,$legacy),$cards());
+         $legacyIds=[]; $withDialogs=false;
+         foreach ($keys as $key) {
+@@ -124,5 +128,5 @@
+         }
+         $wanted=array_fill_keys($keys,true);
+-        return array_filter(array_merge($store->publicPosts(true),$legacy->posts($legacyIds),$withDialogs?$cards():[]),fn($p)=>isset($wanted[$p['id']]));
++        return array_filter(array_merge(Chronicle\PublicCharacters::feed($store,$legacy,$legacyIds),$withDialogs?$cards():[]),fn($p)=>isset($wanted[$p['id']]));
+     };
+     if ($method==='GET' && preg_match('~^/works/([1-9][0-9]*|vroid-[1-9][0-9]{0,17}-[1-9][0-9]{0,19})/versions$~D',$path,$match)) {
+@@ -150,5 +154,9 @@
+         serveHTML($gallery->rediscover(Chronicle\Gallery::param('mode'),$left,$right,Chronicle\Gallery::param('q'),$page()),true);
+     }
+-    if($method==='GET'&&$path==='/works')serveHTML($works->page($store->publicPosts(),$config['origin']),true);
++    if($method==='GET'&&$path==='/works'){
++        $posts=$store->publicPosts();
++        (new Chronicle\PublicCharacters($store,$posts))->annotate($posts);
++        serveHTML($works->page($posts,$config['origin']),true);
++    }
+     if($method==='GET'&&preg_match('~^/works/([1-9][0-9]*)$~D',$path,$wm)){
+         foreach($works->published($store->publicPosts()) as $w)if($w['id']===$wm[1]){header('Location: '.$w['url'],true,302);exit;}
+@@ -159,5 +167,5 @@
+     if($path==='/api/public/posts'){
+         if($method!=='GET')throw new Chronicle\Failure('未対応の操作です',405);
+-        respond(['posts'=>array_merge($store->publicPosts(true),$legacy->posts(),$cards())]);
++        respond(['posts'=>array_merge(Chronicle\PublicCharacters::feed($store,$legacy),$cards())]);
+     }
+     if(preg_match('~^/api/public/images/([a-f0-9]{64})$~D',$path,$m)&&$method==='GET')(new Chronicle\Media($store,$config['images']??''))->serve($m[1],true,$legacy->referencesImage($m[1]));
+@@ -170,5 +178,8 @@
+     if($method==='GET'&&$path==='/'){
+         if(isset($_GET['wpdmdl']))$legacy->download((int)$_GET['wpdmdl'],$config['legacy_uploads']??'');
+-        $posts=$store->publicPosts(true);$selected=null;
++        $posts=$store->publicPosts(true);
++        $characters=new Chronicle\PublicCharacters($store,$posts);
++        $characters->annotate($posts);
++        $selected=null;
+         if(isset($_GET['post'])){if(!is_string($_GET['post']))throw new Chronicle\Failure('記事がありません',404);foreach($posts as $p)if($p['id']===$_GET['post'])$selected=$p;if(!$selected)throw new Chronicle\Failure('記事がありません',404);}
+         $overview='';
+@@ -177,5 +188,5 @@
+             $overview=hubPostOverview($snapshot,$selected['id'],true);
+         }
+-        $html=Chronicle\Web::page(file_get_contents(__DIR__.'/../ui/index.html'),array_merge($posts,$legacy->posts(),$cards()),$config['origin'],$selected,'',$_GET,$overview,$selected?$works->navigation($selected['id'],$posts):'');
++        $html=Chronicle\Web::page(file_get_contents(__DIR__.'/../ui/index.html'),array_merge($posts,$characters->archive($legacy),$cards()),$config['origin'],$selected,'',$_GET,$overview,$selected?$works->navigation($selected['id'],$posts,$characters->related($legacy,$selected['id'])):'');
+         if ($overview!=='') $html=str_replace('</head>','<link rel="stylesheet" href="/gallery.css"></head>',$html);
+         serveHTML($html,true);
+@@ -185,6 +196,9 @@
+         serveHTML(str_replace('</head>','<link rel="canonical" href="'.Chronicle\Web::escape($config['origin'].'/contact-form').'"></head>',file_get_contents(__DIR__.'/../ui/contact.html')),true);
+     }
+-    if($method==='GET'&&($r=$legacy->find($path))){$html=$legacy->page($r);$html=str_replace('</head>','<link rel="canonical" href="'.Chronicle\Web::escape(Chronicle\Web::url($config['origin'],$r['path'])).'"></head>',$html);serveHTML($html,true);}
+-    if($method==='GET'&&($category=$legacy->category($path))){$html=Chronicle\Web::page(file_get_contents(__DIR__.'/../ui/index.html'),array_merge($store->publicPosts(true),$legacy->posts()),$config['origin'],null,$category['name'],$_GET);$html=str_replace('</head>','<link rel="canonical" href="'.Chronicle\Web::escape(Chronicle\Web::url($config['origin'],$category['path'])).'"></head>',$html);serveHTML($html,true);}
++    if($method==='GET'&&($r=$legacy->find($path))){
++        $characters=new Chronicle\PublicCharacters($store,$store->publicPosts());
++        $html=$legacy->page($r,$characters->forLegacy((int)$r['legacy_id']));
++        $html=str_replace('</head>','<link rel="canonical" href="'.Chronicle\Web::escape(Chronicle\Web::url($config['origin'],$r['path'])).'"></head>',$html);serveHTML($html,true);}
++    if($method==='GET'&&($category=$legacy->category($path))){$html=Chronicle\Web::page(file_get_contents(__DIR__.'/../ui/index.html'),Chronicle\PublicCharacters::feed($store,$legacy),$config['origin'],null,$category['name'],$_GET);$html=str_replace('</head>','<link rel="canonical" href="'.Chronicle\Web::escape(Chronicle\Web::url($config['origin'],$category['path'])).'"></head>',$html);serveHTML($html,true);}
+     if(!str_starts_with($path,'/api/')&&!str_starts_with($path,'/admin')&&!in_array($path,['/comments-admin.js','/legacy-admin.js','/contact-admin.js','/works-admin.js'],true))throw new Chronicle\Failure('見つかりません',404);
+     $auth=new Chronicle\Auth($store,$config);$auth->start();
+--- a/xserver/src/Works.php
++++ b/xserver/src/Works.php
+@@ -65,5 +65,5 @@
+         }return $out;
+     }
+-    public function navigation(string $id,array $posts):string {
++    public function navigation(string $id,array $posts,array $archives=[]):string {
+         $works=$this->published($posts);$byId=[];foreach($works as $w)$byId[$w['id']]=$w;
+         $selected=null;foreach(array_merge($posts,CharacterWorks::roots($posts)) as $p)if((string)$p['id']===$id)$selected=$p;
+@@ -83,5 +83,10 @@
+             $parents=array_merge([$id],array_column($versions,'id'));
+             $related=array_values(array_filter($posts,fn($p)=>self::eligible($p)&&($p['work']['role']??null)==='related'&&in_array($p['work']['parent'],$parents,true)));
+-            usort($related,fn($a,$b)=>strcmp($b['date']??'',$a['date']??''));
++            foreach ($archives as $card) {
++                if (self::eligible($card) && in_array($id,array_column($card['postCharacters']??[],'root'),true)) $related[]=$card;
++            }
++            $related=array_values(array_column($related,null,'id'));
++            usort($related,static fn($a,$b)=>(strtotime($b['date']??'')?:0)<=>(strtotime($a['date']??'')?:0)
++                ?:strnatcmp((string)$b['id'],(string)$a['id']));
+             if($related)$html.='<h2>関連投稿</h2><section class="feed timeline">'.implode('',array_map([Web::class,'card'],$related)).'</section>';
+         }
+--- a/xserver/src/Legacy.php
++++ b/xserver/src/Legacy.php
+@@ -126,7 +126,8 @@
+         header('Content-Type: application/octet-stream');header("Content-Disposition: attachment; filename*=UTF-8''".rawurlencode(basename($file)));readfile($file);exit;
+     }
+-    public function page(array $r):string{
++    public function page(array $r,array $characters=[]):string{
++        $labels=$characters?PublicCharacters::labels($characters):'';
+         $e=fn($v)=>htmlspecialchars($v??'',ENT_QUOTES,'UTF-8');
+-        return '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.$e($r['title']).' | Brand-new TOKYO</title><link rel="stylesheet" href="/style.css"></head><body><div class="masthead"><header><a class="brand" href="/">Brand-new TOKYO</a></header></div><main class="legacy-article"><h1>'.$e($r['title']).'</h1><time>'.$e(substr($r['published_at']??'',0,10)).'</time><div class="rendered">'.str_replace('/api/images/','/api/public/images/',$this->html($r['original_html'])).'</div><div data-comment-post="legacy-'.(int)$r['legacy_id'].'"></div><a href="/">一覧へ戻る</a></main><script type="module" src="/comments.js"></script></body></html>';
++        return '<!doctype html><html lang="ja"><head><meta charset="utf-8"><meta name="viewport" content="width=device-width,initial-scale=1"><title>'.$e($r['title']).' | Brand-new TOKYO</title><link rel="stylesheet" href="/style.css"></head><body><div class="masthead"><header><a class="brand" href="/">Brand-new TOKYO</a></header></div><main class="legacy-article"><h1>'.$e($r['title']).'</h1><time>'.$e(substr($r['published_at']??'',0,10)).'</time>'.$labels.'<div class="rendered">'.str_replace('/api/images/','/api/public/images/',$this->html($r['original_html'])).'</div><div data-comment-post="legacy-'.(int)$r['legacy_id'].'"></div><a href="/">一覧へ戻る</a></main><script type="module" src="/comments.js"></script></body></html>';
+     }
+ }
+--- a/xserver/src/Web.php
++++ b/xserver/src/Web.php
+@@ -2,4 +2,5 @@
+ declare(strict_types=1);
+ namespace Chronicle;
++require_once __DIR__.'/PublicCharacters.php';
+ final class Web {
+     public static function escape(string $s):string{return htmlspecialchars($s,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
+@@ -46,5 +47,5 @@
+         $date=$post['date']??'';
+         return '<article data-post-id="'.self::escape((string)$post['id']).'" class="timeline-post article-row character-intro" data-destination="'.$url.'">'
+-            .'<div class="entry-body"><h2><a href="'.$url.'">'.$title.'</a></h2><div class="timeline-content">'.$text.'</div>'
++            .'<div class="entry-body">'.PublicCharacters::labels($post['postCharacters']??[]).'<h2><a href="'.$url.'">'.$title.'</a></h2><div class="timeline-content">'.$text.'</div>'
+             .'<div class="postmeta"><span class="post-tags">'.self::escape(implode(' / ',$post['tags'])).'</span>'
+             .'<time datetime="'.self::escape($date).'">'.self::timestamp($date).'</time><a href="'.$comments.'">コメント</a></div>'
+@@ -66,8 +67,10 @@
+         $long=$length>400;$article=trim($p['title'])!==''||$long;$excerpt=implode("\n",$parts);
+         if ($image===null && !empty($p['hubThumbnail'])) $image=['src'=>$p['hubThumbnail'],'alt'=>$p['title'],'type'=>'image'];
++        $open=!empty($p['postCharacters']) && !$article && !$image
++            ?'<a class="readmore" href="'.self::escape($url).'">投稿を見る</a>':'';
+         $body=($excerpt!==''?'<p>'.self::escape($excerpt).($long?'…':'').'</p>':'').(!$article&&$image?'<a class="post-image-link" href="'.self::escape($url).'" aria-label="投稿全体を見る">'.self::blocks([$image]).'</a>':'');
+         $tags=array_key_exists('hubThumbnail',$p)?'<span class="post-tags">'.self::escape(implode(' / ',$p['tags'])).'</span>':'';
+         $thumb=$article&&$image?'<a class="article-thumbnail" href="'.self::escape($url).'"><img '.(str_starts_with($image['src'],'https://vroid-hub.pximg.net/')?'referrerpolicy="no-referrer" ':'').'src="'.self::escape($image['src']).'" alt="'.self::escape($image['alt']??'').'" loading="lazy"></a>':'';
+-        return '<article class="timeline-post '.($article?'article-row':'short-post').($thumb?' has-thumbnail':'').'">'.$thumb.'<div class="entry-body">'.($p['title']!==''?'<h2><a href="'.self::escape($url).'">'.self::escape($p['title']).'</a></h2>':'').'<div class="timeline-content">'.$body.'</div><div class="postmeta">'.($long||$images>1?'<a class="readmore" href="'.self::escape($url).'">続きを読む</a>':'').$tags.'<time datetime="'.self::escape($p['date']??'').'">'.self::timestamp($p['date']).'</time><a href="'.self::escape($url).'#comments">コメント</a></div></div></article>';
++        return '<article class="timeline-post '.($article?'article-row':'short-post').($thumb?' has-thumbnail':'').'">'.$thumb.'<div class="entry-body">'.PublicCharacters::labels($p['postCharacters']??[]).($p['title']!==''?'<h2><a href="'.self::escape($url).'">'.self::escape($p['title']).'</a></h2>':'').'<div class="timeline-content">'.$body.'</div><div class="postmeta">'.$open.($long||$images>1?'<a class="readmore" href="'.self::escape($url).'">続きを読む</a>':'').$tags.'<time datetime="'.self::escape($p['date']??'').'">'.self::timestamp($p['date']).'</time><a href="'.self::escape($url).'#comments">コメント</a></div></div></article>';
+     }
+     private static function shortBlocks(array $blocks):array{$seen=false;return array_values(array_filter($blocks,function($b)use(&$seen){if($b['type']!=='image')return true;if($seen)return false;$seen=true;return true;}));}
+@@ -85,9 +88,9 @@
+         if($theme!=='')$html=str_replace('<body>','<body data-theme="'.self::escape($theme).'">',$html);
+         $path=$post?'/?post='.rawurlencode($post['id']):'/';
+-        if (isset($post['characterWork'])) {
++        if (isset($post['characterWork']) && empty($post['postCharacters'])) {
+             $w=$post['characterWork'];
+             $postOverview.='<p><a href="'.self::escape($w['url']).'">'.self::escape($w['name']).'の歴代モデル・撮影作品</a></p>';
+         }
+-        if($post){$content='<a href="/">一覧へ戻る</a><div class="rendered"><time datetime="'.self::escape($post['date']??'').'">'.self::timestamp($post['date']).'</time>'.($post['title']!==''?'<h1>'.self::escape($post['title']).'</h1>':'').$postOverview.self::blocks($post['blocks']).self::hubLinks($post).'</div>';
++        if($post){$content='<a href="/">一覧へ戻る</a><div class="rendered"><time datetime="'.self::escape($post['date']??'').'">'.self::timestamp($post['date']).'</time>'.PublicCharacters::labels($post['postCharacters']??[]).($post['title']!==''?'<h1>'.self::escape($post['title']).'</h1>':'').$postOverview.self::blocks($post['blocks']).self::hubLinks($post).'</div>';
+             $html=str_replace('<article id="articlePage" hidden></article>','<article id="articlePage">'.$content.$workNavigation.'</article>',$html);
+             $html=str_replace(['class="resulthead"','id="feed"'],['class="resulthead" hidden','id="feed" hidden'],$html);

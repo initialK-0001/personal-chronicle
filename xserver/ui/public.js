@@ -2,7 +2,7 @@ import {returnPosition,restoreTimelinePosition} from '/timeline-position.js';
 import {mountDateFilter} from '/date-filter.js';
 import {mountComments} from '/comments.js';
 const samples=[];
-import {timelineHTML,collectionEligible,timelineDate,publicBlockHTML} from './timeline.js';
+import {timelineHTML,characterLinks,collectionEligible,timelineDate,publicBlockHTML} from './timeline.js';
 'use strict';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -27,7 +27,7 @@ let more=$('#loadMorePosts');if(!more){more=document.createElement('button');mor
 const themes=['すべて',...new Set(allPosts().flatMap(p=>p.tags))];$('#themes').innerHTML=themes.map(t=>`<button data-tag="${esc(t)}" class="${(t==='すべて'&&!tag)||tag===t?'active':''}">${esc(t)}</button>`).join('');$$('#themes button').forEach(b=>b.onclick=()=>{tag=b.dataset.tag==='すべて'?'':b.dataset.tag;applyBrowseFilters();});}
 function applyBrowseFilters(){const q=new URLSearchParams();if(view!=='all')q.set('view',view);if(search)q.set('search',search);if(tag)q.set('theme',tag);if(new URLSearchParams(location.search).has('works'))q.set('works','1');const url=dateFilter.withPeriod(basePage+(q.size?'?'+q:''));if(new URLSearchParams(location.search).has('post')||new URLSearchParams(location.search).has('edit')){location.href=url;return;}history.replaceState(null,'',url);render();}
 function clearFilters(){dateFilter.clear();if(location.search){location.href=basePage;return;}search='';tag='';view='all';$('#search').value='';$$('[data-view]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.view==='all')));render();}
-function renderContent(p){return `${p.sample?'<p class="hint">表示確認用の記事</p>':''}<div class="rendered"><div class="hint">${dateLabel(p)}${p.updatedAt&&p.updatedAt!==p.date?'　更新 '+esc(new Date(p.updatedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})):''} ${p.tags.map(esc).join(' / ')}</div>${p.title?`<h1>${esc(p.title)}</h1>`:''}${p.blocks.map(publicBlockHTML).join('')}</div>`;}
+function renderContent(p){return `${p.sample?'<p class="hint">表示確認用の記事</p>':''}<div class="rendered"><div class="hint">${dateLabel(p)}${p.updatedAt&&p.updatedAt!==p.date?'　更新 '+esc(new Date(p.updatedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})):''} ${p.tags.map(esc).join(' / ')}</div>${characterLinks(p)}${p.title?`<h1>${esc(p.title)}</h1>`:''}${p.blocks.map(publicBlockHTML).join('')}</div>`;}
 
 
 const basePage='/';
@@ -36,7 +36,10 @@ const postURL=p=>p.url||basePage+'?post='+encodeURIComponent(p.id);
 function workNavigation(p){const pool=allPosts().filter(p=>collectionEligible(p)),roots=[...pool.filter(p=>p.work?.role==='work'),...pool.flatMap(room=>(room.characterWorks||[]).filter(w=>!w.intro).map(w=>({id:w.key,title:w.name,url:w.url})))],rootIds=new Set(roots.map(p=>p.id)),versions=pool.filter(p=>p.work?.role==='version'&&rootIds.has(p.work.parent)),visible=[...roots,...versions];const link=p=>`<a href="${esc(postURL(p))}">${esc(p.title||'作品紹介')}</a>`;let html=p.isExhibition && (!p.hasCharacters || p.hasSelectedWorks)?'<p><a href="/exhibitions/'+encodeURIComponent(p.id)+'">収録作品を見る</a></p>':'';
 const root=p.work?.role==='work'?p.id:p.work?.role==='version'?p.work.parent:null;
 if(rootIds.has(root))html+='<p><a href="/works/'+encodeURIComponent(root)+'/versions">制作の変遷・バージョン比較</a></p>';
-const parent=visible.find(x=>x.id===p.work?.parent);if(parent)html+=`<p>ギャラリー ${link(parent)}</p>`;if(visible.some(x=>x.id===p.id)){const children=versions.filter(x=>x.work.parent===p.id);const manual=children.filter(x=>!x.id.startsWith('hub-'));if(manual.length)html+='<h2>バージョン</h2><ul>'+manual.map(x=>`<li>${link(x)}</li>`).join('')+'</ul>';const ids=new Set([p.id,...children.map(x=>x.id)]);const related=pool.filter(x=>x.work?.role==='related'&&ids.has(x.work.parent)).sort((a,b)=>(b.date||'').localeCompare(a.date||''));if(related.length)html+='<h2>関連投稿</h2><section class="feed timeline">'+related.map(x=>timelineHTML(x,postURL(x),false)).join('')+'</section>';}
+const parent=visible.find(x=>x.id===p.work?.parent);if(parent)html+=`<p>ギャラリー ${link(parent)}</p>`;if(visible.some(x=>x.id===p.id)){const children=versions.filter(x=>x.work.parent===p.id);const manual=children.filter(x=>!x.id.startsWith('hub-'));if(manual.length)html+='<h2>バージョン</h2><ul>'+manual.map(x=>`<li>${link(x)}</li>`).join('')+'</ul>';const ids=new Set([p.id,...children.map(x=>x.id)]);const related=pool.filter(x=>
+ (x.work?.role==='related'&&ids.has(x.work.parent)) ||
+ (x.id.startsWith('legacy-')&&x.postCharacters?.some(w=>w.root===p.id))
+).sort((a,b)=>(Date.parse(b.date)||0)-(Date.parse(a.date)||0)||b.id.localeCompare(a.id,'en',{numeric:true}));if(related.length)html+='<h2>関連投稿</h2><section class="feed timeline">'+related.map(x=>timelineHTML(x,postURL(x),false)).join('')+'</section>';}
 return html?`<nav class="work-navigation" aria-label="作品との関連">${html}</nav>`:'';}
 function editPost(p){}
 const hubPostOverview=document.querySelector('#articlePage [data-hub-post]');
@@ -64,7 +67,7 @@ function renderPage(){
   heading.after(hubPostOverview);
  }
  if(p){
-  if(p.characterWork){
+  if(p.characterWork&&!p.postCharacters?.length){
    const line=document.createElement('p'),link=document.createElement('a');
    link.href=p.characterWork.url;link.textContent=p.characterWork.name+'の歴代モデル・撮影作品';
    line.append(link);(articlePage.querySelector('.rendered h1')||articlePage.querySelector('.rendered .hint')).after(line);

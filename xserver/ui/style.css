@@ -235,3 +235,14 @@ header .brand,.mainnav button{background:transparent}.mainnav button[aria-presse
   line-height: 1.6;
   overflow-wrap: anywhere;
 }
+
+/* Public associations are navigation, separate from topic tags. */
+.post-characters{display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:4px 0 10px;line-height:1.5}
+.post-characters a,.rendered .post-characters a,.work-navigation .post-characters a{
+ display:inline-flex;align-items:center;max-width:100%;padding:4px 11px;border:1px solid #c7dfce;
+ border-radius:16px;background:#edf8f0;color:#245d36;font-size:14px;font-weight:600;
+ text-decoration:none;overflow-wrap:anywhere;white-space:normal
+}
+.post-characters a:hover,.post-characters a:focus-visible{background:#d7f0df;text-decoration:underline}
+.legacy-article .post-characters,.rendered>.post-characters{margin-block:12px}
+.work-navigation .timeline-post:has(.post-characters) .entry-body{height:auto;max-height:none;contain:none}

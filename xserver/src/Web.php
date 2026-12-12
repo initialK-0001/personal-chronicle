@@ -1,6 +1,7 @@
 <?php
 declare(strict_types=1);
 namespace Chronicle;
+require_once __DIR__.'/PublicCharacters.php';
 final class Web {
     public static function escape(string $s):string{return htmlspecialchars($s,ENT_QUOTES|ENT_SUBSTITUTE,'UTF-8');}
     public static function url(string $origin,string $path):string {
@@ -18,9 +19,11 @@ final class Web {
         $url=$p['url']??'/?post='.rawurlencode($p['id']);$text='';$rawText='';$image=null;$images=0;
         foreach($p['blocks'] as $b){if($b['type']==='image'){$image??=$b;$images++;}else {$part=$b['text']??($b['type']==='link'?($b['url']??''):'');$rawText.=$part;$text.=$part.' ';}}
         $text=trim(preg_replace('/\s+/u',' ',$text));preg_match_all('/\X/u',$text,$chars);preg_match_all('/\X/u',$rawText,$rawChars);$long=count($rawChars[0])>400;$article=trim($p['title'])!==''||$long;$excerpt=implode('',array_slice($chars[0],0,400));
+        $open=!empty($p['postCharacters']) && !$article && !$image
+            ?'<a class="readmore" href="'.self::escape($url).'">投稿を見る</a>':'';
         $body=($excerpt!==''?'<p>'.self::escape($excerpt).($long?'…':'').'</p>':'').(!$article&&$image?'<a class="post-image-link" href="'.self::escape($url).'" aria-label="投稿全体を見る">'.self::blocks([$image]).'</a>':'');
         $thumb=$article&&$image?'<a class="article-thumbnail" href="'.self::escape($url).'"><img src="'.self::escape($image['src']).'" alt="'.self::escape($image['alt']??'').'" loading="lazy"></a>':'';
-        return '<article class="timeline-post '.($article?'article-row':'short-post').($thumb?' has-thumbnail':'').'">'.$thumb.'<div class="entry-body">'.($p['title']!==''?'<h2><a href="'.self::escape($url).'">'.self::escape($p['title']).'</a></h2>':'').'<div class="timeline-content">'.$body.'</div><div class="postmeta">'.($long||$images>1?'<a class="readmore" href="'.self::escape($url).'">続きを読む</a>':'').'<time>'.self::date($p['date']).'</time><a href="'.self::escape($url).'#comments">コメント</a></div></div></article>';
+        return '<article class="timeline-post '.($article?'article-row':'short-post').($thumb?' has-thumbnail':'').'">'.$thumb.'<div class="entry-body">'.PublicCharacters::labels($p['postCharacters']??[]).($p['title']!==''?'<h2><a href="'.self::escape($url).'">'.self::escape($p['title']).'</a></h2>':'').'<div class="timeline-content">'.$body.'</div><div class="postmeta">'.$open.($long||$images>1?'<a class="readmore" href="'.self::escape($url).'">続きを読む</a>':'').'<time>'.self::date($p['date']).'</time><a href="'.self::escape($url).'#comments">コメント</a></div></div></article>';
     }
     private static function shortBlocks(array $blocks):array{$seen=false;return array_values(array_filter($blocks,function($b)use(&$seen){if($b['type']!=='image')return true;if($seen)return false;$seen=true;return true;}));}
     public static function date(?string $date):string {if(!$date)return '';return (new \DateTimeImmutable($date))->setTimezone(new \DateTimeZone('Asia/Tokyo'))->format('Y/m/d');}
@@ -36,7 +39,7 @@ final class Web {
         if($theme!=='')$html=str_replace('<h1 id="pageTitle">タイムライン</h1>','<h1 id="pageTitle">'.self::escape($theme).'</h1>',$html);
         if($theme!=='')$html=str_replace('<body>','<body data-theme="'.self::escape($theme).'">',$html);
         $path=$post?'/?post='.rawurlencode($post['id']):'/';
-        if($post){$content='<a href="/">一覧へ戻る</a><div class="rendered"><time>'.self::date($post['date']).'</time>'.($post['title']!==''?'<h1>'.self::escape($post['title']).'</h1>':'').self::blocks($post['blocks']).'</div>';
+        if($post){$content='<a href="/">一覧へ戻る</a><div class="rendered"><time>'.self::date($post['date']).'</time>'.PublicCharacters::labels($post['postCharacters']??[]).($post['title']!==''?'<h1>'.self::escape($post['title']).'</h1>':'').self::blocks($post['blocks']).'</div>';
             $html=str_replace('<article id="articlePage" hidden></article>','<article id="articlePage">'.$content.'</article>',$html);
             $html=str_replace(['class="resulthead"','id="feed"'],['class="resulthead" hidden','id="feed" hidden'],$html);
         }else{
