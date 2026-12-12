@@ -67,6 +67,7 @@ function buildStage(name){
   }
  }
  return {root,start,stop,deferred,color,motion:(value,d)=>instance?.setMotion(value,d),
+  expressions:()=>instance?.expressions??[],face:data=>instance?.setFace?.(data),
   direction:d=>instance?.setDirection(d),seek:time=>instance?.seek(time)};
 }
 const protectedView=(url,csrf)=>async()=>{
@@ -107,6 +108,140 @@ async function publicView(key){
   if(article.querySelector('.rendered')){insert();old=article.querySelector('.vs-stage')}
  }else insert();
 }
+function portraitPanel(stage,onEdit){
+ const box=document.createElement('details');
+ box.className='vs-face';
+ box.innerHTML=`<summary>表情を調整 <small></small></summary>
+  <div class="vs-face-body">
+   <div class="vs-chips" data-tools>
+    <button type="button" data-zoom>顔を拡大</button>
+    <button type="button" data-preset>いつもの表情</button>
+    <button type="button" data-auto>自動に戻す</button>
+   </div>
+   <p data-hint></p>
+   <div class="vs-face-mix"><label for="vs-mix">自動表情の強さ</label><input type="range" id="vs-mix" min="0" max="100" value="100"><output for="vs-mix">100%</output></div>
+   <p>手動で調整すると自動表情は最初に0％になります。まばたき・ウインク・目線は続きます。</p>
+   <div class="vs-face-filter"><select aria-label="表情の分類"></select><input type="search" aria-label="表情を検索" placeholder="眉・目・口や表情名で検索"></div>
+   <div class="vs-face-list" aria-label="表情の強さ"></div>
+   <div class="vs-chips"><button type="button" data-restore>保存時に戻す</button><button type="button" data-zero>すべて0％</button></div>
+  </div>`;
+ byId('motion').closest('label').after(box);
+ const find=selector=>box.querySelector(selector);
+ const info=find('small'),list=find('.vs-face-list'),mix=find('#vs-mix'),output=find('output');
+ const filter=find('select'),search=find('[type=search]'),preset=find('[data-preset]');
+ const defaults=[['neutral',100],['BRW_Joy',30],['EYE_Fun',35],['MTH_Fun',30]];
+ const labels={neutral:'通常',happy:'笑顔',angry:'怒り',sad:'悲しみ',relaxed:'穏やか',surprised:'驚き',
+  aa:'口・あ',ih:'口・い',ou:'口・う',ee:'口・え',oh:'口・お',
+  BRW_Joy:'眉・喜び',EYE_Fun:'目・楽しげ',MTH_Fun:'口・楽しげ'};
+ const short=name=>name.replace(/^Fcl_/i,'');
+ const canon=name=>short(name).toLowerCase();
+ const group=name=>/brw|brow/i.test(name)?'眉':/eye|pupil|lid|gaze/i.test(name)?'目':
+  /mth|mouth|lip|tongue|jaw|cheek|^(aa|ih|ou|ee|oh)$/i.test(name)?'口':
+  /^(ALL_|neutral|happy|relaxed|sad|angry|surprised)/i.test(name)?'顔全体':'その他';
+ const groups=['よく使う','調整済み','顔全体','眉','目','口','その他','すべて'];
+ for(const group of groups)filter.add(new Option(group,group));
+ let fields=[],original=[],usual=[],weights=new Map();
+ const values=()=>!weights.size&&mix.value==='100'?[]:[Number(mix.value),...[...weights].sort((a,b)=>a[0]-b[0]).flat()];
+ const load=data=>{
+  mix.value=String(data[0]??100);weights.clear();
+  for(let i=1;i<data.length;i+=2)weights.set(data[i],data[i+1]);
+ };
+ function update(emit=true){
+  const data=values();
+  output.textContent=mix.value+'%';
+  info.textContent=!fields.length?'調整できる表情がありません':data.length?(weights.size?'手動 '+weights.size+'項目':'自動 '+mix.value+'％'):'自動';
+  find('[data-auto]').disabled=!data.length;
+  find('[data-restore]').disabled=JSON.stringify(data)===JSON.stringify(original);
+  if(emit){stage.face(data);onEdit()}
+ }
+ function setWeight(item,n){
+  if(!values().length)mix.value='0';
+  if(n===0)weights.delete(item.id);else weights.set(item.id,n);
+  update();
+ }
+ function row(item){
+  const div=document.createElement('div');
+  div.className='vs-face-row';
+  div.innerHTML=`<label><b></b><small></small></label><input type="range"><div><input type="number" step="1" inputmode="numeric"><span>%</span></div><button type="button">戻す</button>`;
+  const label=div.querySelector('label'),[bar,number]=div.querySelectorAll('input'),reset=div.querySelector('button');
+  const title=item.label||item.key;
+  label.querySelector('b').textContent=title;
+  label.querySelector('small').textContent=item.label?item.key:item.group;
+  bar.id='vs-exp-'+item.id;label.htmlFor=bar.id;
+  number.setAttribute('aria-label',title+'の数値（％）');
+  reset.setAttribute('aria-label',title+'を0％に戻す');
+  for(const input of [bar,number]){
+   input.min=item.binary?'0':'-100';input.max=item.binary?'100':'200';
+   input.step=item.binary?'100':'1';
+   input.value=String(weights.get(item.id)??0);
+  }
+  function mark(){
+   reset.disabled=Number(bar.value)===0;
+   div.classList.toggle('is-set',!reset.disabled);
+   bar.setAttribute('aria-valuetext',bar.value+'％');
+  }
+  function change(n,typing=false){
+   bar.value=String(n);
+   if(!typing)number.value=bar.value;
+   setWeight(item,Number(bar.value));mark();
+  }
+  bar.oninput=()=>change(bar.value);
+  number.oninput=()=>{if(number.value!=='')change(number.value,true)};
+  number.onchange=()=>{number.value=bar.value};
+  number.onblur=()=>{number.value=bar.value};
+  reset.onclick=()=>change(0);
+  mark();return div;
+ }
+ function draw(){
+  const q=search.value.trim().toLowerCase(),kind=filter.value;
+  const show=fields.filter(x=>q?[x.name,x.label,x.group].join(' ').toLowerCase().includes(q):
+   kind==='よく使う'?x.common:kind==='調整済み'?weights.has(x.id):kind==='すべて'||x.group===kind);
+  list.replaceChildren(...show.map(row));
+  if(!show.length)list.textContent=q?'一致する表情がありません。':kind==='調整済み'?'まだ調整した項目はありません。':'該当する表情がありません。';
+  list.scrollTop=0;
+ }
+ function showCommon(data){
+  load(data);filter.value='よく使う';search.value='';draw();update();
+ }
+ filter.onchange=()=>{search.value='';draw()};
+ search.oninput=draw;
+ mix.oninput=()=>update();
+ find('[data-zoom]').onclick=()=>stage.seek(13.7);
+ find('[data-auto]').onclick=()=>showCommon([]);
+ find('[data-zero]').onclick=()=>showCommon([0]);
+ find('[data-restore]').onclick=()=>showCommon(original);
+ preset.onclick=()=>showCommon(usual);
+ box.ontoggle=()=>{
+  document.body.classList.toggle('vs-face-open',box.open&&!box.hidden);
+  if(box.open&&!box.hidden){
+   stage.seek(13.7);
+   if(matchMedia('(max-width:740px)').matches)find('summary').scrollIntoView({block:'start'});
+  }
+ };
+ function reset(data=[]){
+  original=data;load(data);fields=[];box.hidden=true;box.open=false;
+  document.body.classList.remove('vs-face-open');
+  list.replaceChildren();
+ }
+ function attach(items){
+  const preferred=[...new Set([...defaults.map(([key])=>key),...Object.keys(labels)])];
+  fields=items.map(item=>{
+   const key=short(item.name),i=preferred.findIndex(n=>n.toLowerCase()===canon(key));
+   return {...item,key,group:group(key),label:labels[preferred[i]],common:i>=0,rank:i<0?999:i};
+  }).sort((a,b)=>a.rank-b.rank);
+  if(fields.length&&!fields.some(x=>x.common))fields.slice(0,6).forEach(x=>x.common=true);
+  const chosen=defaults.map(([k,v])=>[fields.find(x=>canon(x.name)===k.toLowerCase())?.id,v]);
+  const supported=chosen.every(([id])=>id!==undefined);
+  usual=[0,...chosen.sort((a,b)=>a[0]-b[0]).flat()];
+  preset.hidden=!supported;
+  find('[data-hint]').textContent=supported?'いつもの表情　通常100％・眉の喜び30％・楽しげな目35％・口30％':'このモデルで使える表情を表示しています。';
+  find('.vs-face-body').hidden=!fields.length;
+  box.hidden=false;search.value='';filter.value='よく使う';update(false);draw();
+ }
+ reset();
+ return {reset,attach,values,saved:data=>{original=data;update(false)}};
+}
+
 async function desk(){
  const get=byId,field=get('fields'),select=get('item'),input=get('file'),search=get('search'),notice=get('message');
  const stage=buildStage('プレビュー');
@@ -114,6 +249,7 @@ async function desk(){
  const note=(text,error=false)=>{notice.dataset.error=String(error);notice.textContent=text};
  const {examples,interpret,describe}=await import('/vrm/direction.js');
  const contact=get('contact');
+ const faces=portraitPanel(stage,()=>lock());
  const prompt=get('prompt'),result=get('result'),chips=get('examples');
  let direction={};
  const palette=get('color');
@@ -124,6 +260,7 @@ async function desk(){
  // Keep camera tracking independent of example buttons and prompt edits.
  const previewDirection=()=>({...direction,eyeContact:contact.checked});
  const unsaved=()=>!demo&&(!!input.files.length||!!(state?.draft&&(
+  JSON.stringify(state.draft.face??[])!==JSON.stringify(faces.values())||
   !!state.draft.eyeContact!==contact.checked||(state.draft.prompt??'')!==prompt.value||Object.entries(settings()).some(([k,v])=>state.draft[k]!==v))));
  function feedback(){
   get('contact-help').textContent=contact.checked?
@@ -172,16 +309,17 @@ async function desk(){
   get('link').href='/?post='+key;
  };
  function clear(){
-  stage.stop();get('preview').innerHTML='<div class="vs-placeholder">ここに3Dプレビューが表示されます</div>';
+  faces.reset();stage.stop();get('preview').innerHTML='<div class="vs-placeholder">ここに3Dプレビューが表示されます</div>';
   previewReady=false;
  }
- async function preview(source){
+ async function preview(source,face=[]){
+  faces.reset(face);
   const own=++seq;
   previewReady=false;lock();get('preview').replaceChildren(stage.root);
-  const ready=await stage.start(source,{...settings(),direction:previewDirection()});
+  const ready=await stage.start(source,{...settings(),face,direction:previewDirection()});
   if(own!==seq)return;
   previewReady=ready;
-  if(ready){stage.color(settings().color);stage.motion(settings().motion,previewDirection())}
+  if(ready){faces.attach(stage.expressions());stage.color(settings().color);stage.motion(settings().motion,previewDirection())}
   else note('プレビューを読み込めませんでした　ファイルと端末の3D対応をご確認ください',true);
   lock();
  }
@@ -194,7 +332,7 @@ async function desk(){
   prompt.value=s?.draft?.prompt??'';direction=s?.draft?.direction??{};feedback();
   if(s?.draft){
    note('保護プレビュー　VRM '+s.draft.format+'　'+(s.draft.bytes/1048576).toFixed(1)+' MB'+(!s.visible?'　作品とバージョンの公開後に3D表示を公開できます':''));
-   await preview(protectedView(base+key+'/preview?v='+s.revision,token));
+   await preview(protectedView(base+key+'/preview?v='+s.revision,token),s.draft.face??[]);
   }else note(key?'このバージョンのVRMを選んでください':'バージョンを選んでください');
  }
  const handle=fn=>async()=>{
@@ -241,19 +379,24 @@ async function desk(){
  palette.onchange=()=>{stage.color(currentColor());lock()};
  const change=async(action,confirm=false)=>{
   const file=action==='upload'?input.files[0]:null;
+  const face=faces.values();
+  if(face.length>1025)throw Error('同時に調整できる表情は512項目です');
   const acting={prompt:prompt.value,direction,eyeContact:contact.checked};
   const tail=file?'?'+new URLSearchParams(settings()):'';
   note(file?'VRMを保存しています':'変更を反映しています');
   const s=await request(base+key+'/'+action+tail,{method:'POST',headers:{
-   ...(file?{'X-VRM-Acting':encodeURIComponent(JSON.stringify(acting))}:{}),
+   ...(file?{'X-VRM-Acting':encodeURIComponent(JSON.stringify(acting)),'X-VRM-Face':JSON.stringify(face)}:{}),
    'X-CSRF-Token':token,'X-VRM-Revision':String(state.revision),'Content-Type':file?'application/octet-stream':'application/json'
-  },body:file||JSON.stringify(action==='save'?{...settings(),...acting}:{confirm})});
+  },body:file||JSON.stringify(action==='save'?{...settings(),...acting,face}:{confirm})});
   if(file||action==='discard'){
    await display(s);
    if(s.draft&&!previewReady)return;
    if(file){note('下書きに保存しました。公開時と同じ保護プレビューを表示しています。');return}
   }
-  else{state=s;showState()}
+  else{state=s;showState();if(action==='save'){
+   if(JSON.stringify(s.draft?.face??[])!==JSON.stringify(face))throw Error('表情を保存できませんでした。再読み込みしてからお試しください。');
+   faces.saved(face);
+  }}
   note(({publish:'3D表示を公開しました',hide:'3D表示の公開を停止しました',discard:'下書きの変更を取り消しました'})[action]||'下書きを保存しました　公開中の表示は変わりません');
  };
  get('save').onclick=handle(()=>change(input.files.length?'upload':'save'));

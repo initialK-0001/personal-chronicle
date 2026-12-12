@@ -4,6 +4,8 @@ import {OrbitControls} from 'three/addons/controls/OrbitControls.js';
 import {VRMLoaderPlugin,VRMUtils} from '@pixiv/three-vrm';
 import {duration,poseDriver,sequence,shot,direct,gazeDriver} from './motion.js';
 
+import {portraitMixer} from './portrait.js';
+
 export async function viewer(host,buffer,options){
  const manager=new T.LoadingManager();
  manager.setURLModifier(url=>{if(!url.startsWith('blob:'))throw Error('外部ファイルは読み込めません');return url});
@@ -16,6 +18,7 @@ export async function viewer(host,buffer,options){
  const scene=new T.Scene();
  scene.add(vrm.scene);
  vrm.scene.traverse(o=>{if(o.isMesh)o.frustumCulled=false});
+ const portrait=portraitMixer(vrm.expressionManager,options.face);
  const drive=poseDriver(vrm),updateModel=gazeDriver(vrm);
  let base=sequence(options.motion),plan=direct(base,options.direction);
  let contact=options.direction?.eyeContact??options.eyeContact??false;
@@ -121,6 +124,7 @@ export async function viewer(host,buffer,options){
   dirty=false;
   if(free)orbit.update();
   drive(s,plan,v.yaw,free);
+  portrait.apply();
   if(!free)camera(v);
   updateModel(cam,contact,dt);
   const text=free?'自由視点':v.label;
@@ -143,6 +147,7 @@ export async function viewer(host,buffer,options){
  function seek(seconds){
   elapsed=seconds;free=false;playing=false;vrm.springBoneManager?.reset();sync();
  }
- return {dispose,setMotion,setDirection,seek};
+ function setFace(values){portrait.set(values);dirty=true;schedule()}
+ return {dispose,setMotion,setDirection,seek,expressions:portrait.list,setFace};
 }
 export {sample} from './sample.js';

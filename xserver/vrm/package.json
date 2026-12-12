@@ -9,6 +9,6 @@
   "type": "module",
   "scripts": {
     "build": "node build.mjs",
-    "test": "node --test motion.test.mjs"
+    "test": "node --test motion.test.mjs sway-v2.test.mjs portrait.test.mjs"
   }
 }

@@ -27,9 +27,10 @@ with tempfile.TemporaryDirectory() as folder:
     try:
         def client(jar=None):return req.build_opener(req.ProxyHandler({}),req.HTTPCookieProcessor(jar if jar is not None else http.cookiejar.CookieJar()))
         jar=http.cookiejar.CookieJar();admin=client(jar);public=client();csrf=''
-        def call(url,data=None,code=200,anon=False,rev=0,auth=True,raw=False,acting=None):
+        def call(url,data=None,code=200,anon=False,rev=0,auth=True,raw=False,acting=None,face=None):
             headers={'Origin':origin,'X-VRM-Revision':str(rev)}
             if acting is not None:headers['X-VRM-Acting']=quote(json.dumps(acting,ensure_ascii=False))
+            if face is not None:headers['X-VRM-Face']=json.dumps(face,separators=(',',':'))
             if auth:headers['X-CSRF-Token']=csrf
             if isinstance(data,bytes):headers['Content-Type']='application/octet-stream'
             elif data is not None:data=json.dumps(data).encode();headers['Content-Type']='application/json'
@@ -149,6 +150,23 @@ with tempfile.TemporaryDirectory() as folder:
             assert call(pub,anon=True)['item']=={**before,'color':color}
             rev+=2
         print('背景色を全色保存・再取得・公開し、未定義色の拒否を確認',len(colors))
+        # No mesh change on edit. Manual weights are private until release.
+        old=call(pub,anon=True)['item']
+        for invalid in [[-1],[101],[0,1],[0,1,201],[0,1,-101],[0,2,20,2,30],[0,3,20,1,30],[0,'x',10],[True],[0,2,0.5]]:
+            call(path+'/save',{'face':invalid},rev=rev,code=422)
+        call(path+'/upload',m,face=[0,1,220],rev=rev,code=422)
+        portrait=[0,1,35,3,-100,4,200]
+        assert call(path+'/upload',m,face=portrait,rev=rev)['draft']['face']==portrait
+        assert call(path+'/save',{'color':'mint'},rev=rev+1)['draft']['face']==portrait
+        assert call(pub,anon=True)['item']==old
+        call(path+'/publish',{'confirm':True},rev=rev+2)
+        assert call(pub,anon=True)['item']['face']==portrait
+        assert 'face' not in call(path+'/save',{'face':[]},rev=rev+3)['draft']
+        assert call(pub,anon=True)['item']['face']==portrait
+        assert call(path+'/discard',{},rev=rev+4)['draft']['face']==portrait
+        call(path+'/save',{'face':[]},rev=rev+5)
+        call(path+'/publish',{'confirm':True},rev=rev+6)
+        assert 'face' not in call(pub,anon=True)['item']
         post(version,'unpublish',2);call(view,b'x',anon=True,code=404);call(pub+tail,anon=True,code=404)
         print('VRMの登録・認証・公開前後・改稿・競合・非公開・親の公開範囲を確認',len(m))
     finally:

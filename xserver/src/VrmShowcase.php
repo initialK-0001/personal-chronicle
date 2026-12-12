@@ -166,6 +166,22 @@ final class VrmShowcase {
         }
         return ['prompt'=>$text,'direction'=>$cues];
     }
+    // Only numeric weights and slots belonging to this version are published.
+    private static function faceValues(mixed $values):array {
+        if (!is_array($values)||!array_is_list($values)||count($values)>1025)
+            throw new Failure('表情の設定を確認してください',422);
+        if (!$values) return [];
+        if (count($values)%2!==1||!is_int($values[0])||$values[0]<0||$values[0]>100)
+            throw new Failure('自動表情の強さを確認してください',422);
+        $last=-1;
+        for ($i=1;$i<count($values);$i+=2) {
+            $slot=$values[$i];$weight=$values[$i+1];
+            if (!is_int($slot)||$slot<=$last||$slot>65535||!is_int($weight)||$weight < -100||$weight>200)
+                throw new Failure('表情の値を確認してください',422);
+            $last=$slot;
+        }
+        return $values;
+    }
     public function change(string $key,int $revision,string $action,array $options,$input=null):array {
         self::checkKey($key);
         if (!in_array($action,['hide','discard'],true) && !isset($this->choices()[$key])) throw new Failure('バージョンを選んでください',404);
@@ -188,9 +204,14 @@ final class VrmShowcase {
                 $contact=array_key_exists('eyeContact',$options)?$options['eyeContact']:($s['draft']['eyeContact']??false);
                 if(!is_bool($contact))throw new Failure('目線の指定を確認してください',422);
                 $acting['eyeContact']=$contact;
+                $face=array_key_exists('face',$options)?self::faceValues($options['face']):null;
                 $item=$action==='upload'?$this->upload($input):$s['draft'];
                 if (!$item)throw new Failure('VRMを選んでください');
                 $s['draft']=array_replace($item,['motion'=>$motion,'color'=>$color],$acting);
+                if ($face!==null) {
+                    if ($face) $s['draft']['face']=$face;
+                    else unset($s['draft']['face']);
+                }
             }else throw new Failure('未対応の操作です',400);
             ++$s['revision'];
             $data=Store::json($s);$tmp=tempnam($this->root,'save-');
@@ -228,6 +249,7 @@ final class VrmShowcase {
             if(!isset($m[2])&&$method==='GET'){
                 $public=$item?['id'=>$id,'bytes'=>$item['bytes'],'motion'=>$item['motion'],'color'=>$item['color']]:null;
                 if (!empty($item['eyeContact']))$public['eyeContact']=true;
+                if (!empty($item['face']))$public['face']=$item['face'];
                 if (!empty($item['direction']))$public['direction']=$item['direction'];
                 \respond(['item'=>$public]);
             }
@@ -269,9 +291,13 @@ final class VrmShowcase {
                     if (!is_array($acting)||!isset($acting['prompt'],$acting['direction']))throw new Failure('演出を読み取れません',422);
                     $options+=array_intersect_key($acting,['prompt'=>true,'direction'=>true,'eyeContact'=>true]);
                 }
+                if (isset($_SERVER['HTTP_X_VRM_FACE'])) {
+                    $face=$_SERVER['HTTP_X_VRM_FACE'];
+                    $options['face']=strlen($face)<=6144?json_decode($face,true,3):null;
+                }
                 $s=$service->change($key,$rev,$action,$options,fopen('php://input','rb'));
             } else {
-                $options=json_decode(file_get_contents('php://input',false,null,0,4097),true,8,JSON_THROW_ON_ERROR);
+                $options=json_decode(file_get_contents('php://input',false,null,0,12289),true,8,JSON_THROW_ON_ERROR);
                 if (!is_array($options))throw new Failure('設定を確認してください');
                 $s=$service->change($key,$rev,$action,$options);
             }

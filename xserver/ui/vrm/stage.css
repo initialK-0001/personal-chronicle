@@ -120,3 +120,42 @@
 #vs-contact:disabled+.vs-contact-track{opacity:.5}
 @media(prefers-reduced-motion:no-preference){.vs-contact-track::before{transition:transform .16s ease}}
 @media(forced-colors:active){.vs-contact-track::before{background:ButtonText}.vs-contact-track{border-color:ButtonText}}
+/* Face controls are private. A compact preview stays in view on phones. */
+.vs-face{border:1px solid #bcd4c9;border-radius:12px;background:#fff;margin:16px 0;color:#233d32}
+.vs-face summary{padding:13px 14px;cursor:pointer;font-weight:650;color:#175943}
+.vs-face summary small{font-weight:500;float:right;background:#e8f4ed;padding:2px 9px;border-radius:12px;font-size:12px}
+.vs-face[open] summary{background:#eef7f2;border-radius:12px 12px 0 0}
+.vs-face-body{padding:0 14px 13px}
+.vs-face-body p{margin:8px 0 12px;font-size:12px;line-height:1.6;color:#49685b}
+.vs-face [data-preset]{background:#17634e;color:white;border-color:#17634e}
+.vs-face-filter,.vs-face-mix,.vs-face-row{display:grid;align-items:center;gap:9px}
+.vs-face-filter{grid-template-columns:minmax(105px,30%) minmax(0,1fr);margin-bottom:8px}
+.vs-face-filter select,.vs-face-filter input[type=search]{font-size:14px;margin:0;min-height:40px;padding:7px;min-width:0}
+.vs-face-mix{grid-template-columns:auto minmax(0,1fr) 45px}
+.vs-face-mix output{text-align:right;font-size:14px;font-variant-numeric:tabular-nums}
+.vs-config .vs-face label{margin:0;cursor:pointer;line-height:1.35;font-size:13px}
+.vs-face-list{max-height:min(40svh,354px);overflow:auto;overflow-wrap:anywhere;font-size:13px;color:#415e51}
+.vs-face-row{padding:9px 3px;grid-template-columns:minmax(86px,28%) minmax(56px,1fr) 80px 41px;border-top:1px solid #deebe4}
+.vs-face-row b,.vs-face-row small{display:block}
+.vs-face-row small{color:#607269;font-weight:400;font-size:11px;margin-top:2px}
+.vs-face-row.is-set b{color:#14624b}
+.vs-face input[type=range]{margin:0;min-height:32px;min-width:0;padding:0;accent-color:#17634e;cursor:pointer}
+.vs-face-row div{display:flex;align-items:center;gap:3px}
+.vs-face-row input[type=number]{margin:0;min-width:0;min-height:34px;font-size:15px;padding:6px 3px;text-align:right;font-variant-numeric:tabular-nums}
+.vs-face-row.is-set input[type=number]{background:#edf8f1;color:#14583f;border-color:#86b6a4}
+.vs-face-row button{border:0;padding:6px 0;color:#165f48;background:transparent;font-size:12px;cursor:pointer}
+@media(max-width:960px){
+ .vs-face-row{grid-template-columns:minmax(70px,1fr) 78px 38px;gap:4px 9px}
+ .vs-face-row label{grid-column:1/-1;display:flex;align-items:baseline;flex-wrap:wrap;gap:5px}
+ .vs-face-filter{grid-template-columns:106px minmax(0,1fr)}
+}
+@media(max-width:740px){
+ .vs-face-open .vs-monitor{order:-1;position:sticky;top:0;z-index:3;background:#fbfdfc;padding:4px 0}
+ .vs-face-open #vs-preview .vs-stage{width:100%;max-width:390px;margin:0 auto}
+ .vs-face-open #vs-preview .vs-screen{width:100%;height:clamp(128px,29svh,280px);aspect-ratio:auto}
+ .vs-face-open .vs-help,.vs-face-open #vs-seek{display:none}
+ .vs-face-open .vs-controls{margin-top:4px}
+ .vs-face-open .vs-face summary{scroll-margin-top:calc(29svh + 64px)}
+ .vs-face-open .vs-face-body{padding:0 9px 10px}
+ .vs-face-open .vs-face-list{max-height:38svh}
+}
