@@ -56,7 +56,8 @@ export async function viewer(host,buffer,options){
   target.set(h*(v.pan||0),y,0);
   if(v.scale<=.5){
    const head=vrm.humanoid.getNormalizedBoneNode('head').getWorldPosition(vec);
-   target.x=head.x;target.z=head.z;
+   // Keep the close-up framed without cancelling the full lateral gesture.
+   target.x=head.x*.66;target.z=head.z;
    target.y+=head.y-(heightRest);
   }
   cam.position.set(distance*Math.sin(v.yaw),distance*v.pitch,distance*Math.cos(v.yaw)).add(target);

@@ -1,3 +1,4 @@
+import {applyShowcaseSway} from './sway-v2.js';
 import {Vector3,Quaternion,Euler,Matrix4,MathUtils} from 'three';
 import {ensureGaze,setCameraGazeStrength,setCameraGaze,updateCameraGaze} from './gaze.js';
 const {clamp,lerp}=MathUtils;
@@ -143,7 +144,6 @@ export function poseDriver(vrm){
   const weightSide=transfer(0),lean=transfer(.36);
   const glance=effort*p.side*(windowAt(s,.2,1.9,2.6,4.32)-.92*windowAt(s,7.9,10.57,11.11,13.22)
    +.62*windowAt(s,14.75,16.02,16.45,17.95));
-  stand(.072*weightSide,.008*effort+.012*Math.abs(weightSide)+.014*sigh);
   const droop=tired?.04:0;
   const bob=p.tilt===false?0:amount*.038*Math.sin(beat*(p.slow?2:4)/duration)+.075*wave;
   rot('spine',droop+.049*sigh+.012*breath+.045*hello,.028*sway+.088*lean,.021*sway-.083*lean);
@@ -151,6 +151,7 @@ export function poseDriver(vrm){
   rot('neck',.055*hello+.042*down+.042*sigh,turn*.33+.07*glance,-.022*sway+.019*lean);
   const lookAway=d.gaze==='front'?0:glance;
   rot('head',.02*breath+.112*hello+.138*down+.077*sigh,turn*.64-.03*sway+aside+.21*lookAway,p.side*tilt+bob);
+  applyShowcaseSway(s,p,bones,facing,stand,.072*weightSide,.008*effort+.012*Math.abs(weightSide)+.014*sigh);
   const eyeX=(tired?.025:.058)*down+(tired&&d.gaze!=='front'?.021:0);
   const eyeY=.18*aside+.04*lookAway+(tired&&d.gaze!=='front'?.025*p.side:0);
   for(const eye of ['leftEye','rightEye'])rot(eye,eyeX,eyeY,0);

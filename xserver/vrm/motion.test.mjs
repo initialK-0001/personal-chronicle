@@ -175,7 +175,8 @@ test('左右に荷重を移し、両足の接地とループ境界を保ち、�
   assert.ok(hips[180].distanceTo(hips[270])>.065);
   assert.ok(hands[180].distanceTo(hands[270])>.055);
   assert.ok(hips[0].distanceTo(hips[540])<1e-6&&hands[0].distanceTo(hands[540])<1e-6);
-  drive(6,sequence('calm'));vrm.update(0);
+  // Calm now has its own weight shift. Reset via the explicit still cue.
+  drive(6,direct(sequence('calm'),interpret('静止')));vrm.update(0);
   assert.ok(point('hips').distanceTo(rest)<1e-6);
  }
 });
