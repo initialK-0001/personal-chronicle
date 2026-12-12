@@ -185,13 +185,7 @@ const showcaseV2 = new Int16Array([
  0,0,0,0,0,0,0,0
 ]);
 
-// The regular driver has just written an absolute pose. Add deltas once,
-// without replacing any shoulder, arm, hand, finger or expression tracks.
-export function applyShowcaseSway(s,plan,bones,facing,stand,baseShift,baseSink){
- if(plan.still||plan.amount===0||s===0){stand(baseShift,baseSink);return}
- const d=plan.d||{};
- // Default: play at the authored speed, then ease out the reprise.
- // Slow and fast play one and two complete phrases per 18-second shot.
+function swaySample(s,plan){
  const t=(s*(plan.slow?2/3:plan.fast?4/3:1))%12;
  const a=t*15, row=Math.min(179,Math.floor(a)), u=a-row;
  const end=Math.min(1,(18-s)/.84);
@@ -200,6 +194,55 @@ export function applyShowcaseSway(s,plan,bones,facing,stand,baseShift,baseSink){
   const i=row*8+k;
   return (showcaseV2[i]+u*(showcaseV2[i+8]-showcaseV2[i]))*.0001;
  };
+ return {mix,sample};
+}
+
+// Track shoulder travel in arm lengths. A damped pendulum follows the
+// moving shoulder, leaving the hand in motion after each change of direction.
+// Bake a periodic response once per plan. Playback and seeking share samples.
+export function armSwingTrack(plan){
+ const rate=60,n=18*rate,step=1/rate;
+ const track=new Float32Array((n+1)*3);
+ // Horizontal shift, forward travel, and the opposite travel due to yaw.
+ const axis=()=>({offset:0,speed:0,previous:0});
+ const lateral=axis(),forward=axis(),twist=axis();
+ const advance=(state,source)=>{
+  const velocity=(source-state.previous)*rate;
+  state.previous=source;
+  const relative=state.speed-velocity;
+  state.offset+=relative*step;
+  state.speed-=(30*state.offset+5.2*relative)*step;
+  return state.offset;
+ };
+ // Warm up through the seam. Start immediately after the last camera cut.
+ for(let i=-210;i<n;i++){
+  const {sample,mix}=swaySample((i+n)%n/rate,plan);
+  const side=plan.side??1,scale=side*mix;
+  const lateralTravel=scale*(1.32*sample(0)-.80*sample(4));
+  const z=mix*.8*sample(3);
+  const yaw=plan.d?.gaze==='front'?0:scale*.29*sample(2);
+  const xLag=advance(lateral,lateralTravel),zLag=advance(forward,z),turnLag=advance(twist,yaw);
+  if(i>=0){
+   track[i*3]=.146*Math.tanh(8.6*xLag);
+   track[i*3+1]=.112*Math.tanh(10.3*zLag);
+   track[i*3+2]=.089*Math.tanh(11*turnLag);
+  }
+ }
+ track.set(track.subarray(0,3),3*n);
+ return (t,axis)=>{
+  const a=((t+18)%18)*rate,i=Math.min(n-1,Math.floor(a)),j=3*i+axis;
+  return track[j]+(a-i)*(track[j+3]-track[j]);
+ };
+}
+
+// The regular driver has just written an absolute pose. Add deltas once,
+// without replacing any shoulder, arm, hand, finger or expression tracks.
+export function applyShowcaseSway(s,plan,bones,facing,stand,baseShift,baseSink){
+ if(plan.still||plan.amount===0||s===0){stand(baseShift,baseSink);return}
+ const d=plan.d||{};
+ // Default: play at the authored speed, then ease out the reprise.
+ // Slow and fast play one and two complete phrases per 18-second shot.
+ const {mix,sample}=swaySample(s,plan);
  const side=plan.side;
  const dx=side*mix*sample(0),sink=mix*sample(1);
  const shift=Math.max(-.099,Math.min(.099,baseShift+dx));

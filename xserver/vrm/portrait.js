@@ -1,6 +1,6 @@
 // The first number is the automatic expression mix. Remaining pairs are
-// sorted expression slots and percentages. 65535 is reserved for the
-// independent brow/mouth movement control. Omit it to follow the base pose.
+// sorted expression slots and percentages. 65534 controls horizontal
+// glances, 65535 controls brow and lip movement. Both are optional.
 export function portraitMixer(manager,initial){
  const map=manager?.expressionMap??{};
  const names=Object.keys(map).sort();
@@ -10,20 +10,21 @@ export function portraitMixer(manager,initial){
  const brow=find('BRW_Joy'),mouth=find('MTH_Fun'),grin=find('MTH_Joy');
  const split=!!(brow&&mouth&&!brow.isBinary&&!mouth.isBinary);
  const eyeSmile=name=>/^(?:happy|(?:Fcl_)?(?:ALL_Joy|EYE_Joy(?:_[LR])?))$/i.test(name);
- const list=names.map((name,id)=>({name,id,binary:!!map[name].isBinary||eyeSmile(name)})).filter(x=>x.id<65535&&!eyes.has(x.name));
+ const list=names.map((name,id)=>({name,id,binary:!!map[name].isBinary||eyeSmile(name)})).filter(x=>x.id<65534&&!eyes.has(x.name));
  const parts=[brow,mouth,grin].filter(Boolean);
  // Slots such as aa and MTH_Joy can both open the same mouth.
  const openings=new Set(names.filter(k=>/^(?:aa|ih|ou|ee|oh|jawOpen|mouthOpen|(?:Fcl_)?MTH_(?:A|I|U|E|O|Joy|Surprised))$/i.test(k)).map(k=>map[k]));
  const clamp=x=>Math.max(-1,Math.min(2,x));
- let strength=1,weights=new Map(),amount=0;
+ let glance=.4,strength=1,weights=new Map(),amount=0;
  function set(values){
   for(const exp of weights.keys())exp.weight=0;
   for(const exp of parts)exp.weight=0;
-  weights.clear();strength=1;amount=0;
+  weights.clear();glance=.4;strength=1;amount=0;
   if(!Array.isArray(values)||!values.length)return;
   strength=values[0]/100;
   let requested;
   for(let i=1;i<values.length;i+=2){
+   if(values[i]===65534){glance=Math.max(0,Math.min(100,values[i+1]))/100;continue}
    if(values[i]===65535){requested=Math.max(0,Math.min(100,values[i+1]));continue}
    const name=names[values[i]];
    if(name===undefined||eyes.has(name))continue;
@@ -92,5 +93,5 @@ export function portraitMixer(manager,initial){
    adjust(mouth,follow*scale*.21);
   }
  }
- return {list,set,apply};
+ return {list,set,apply,get glance(){return glance}};
 }

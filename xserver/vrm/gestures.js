@@ -1,3 +1,5 @@
+import {armSwingTrack} from './sway-v2.js';
+
 // The eyes settle before the chin follows. All offsets are relative to
 // the current frame, so a seek and a real-time frame produce the same pose.
 export function gestureDriver(vrm){
@@ -22,6 +24,12 @@ export function gestureDriver(vrm){
   return {side:i?-1:1,upper:part('UpperArm'),lower:part('LowerArm'),wrist:part('Hand'),
    fingers,thumb,rest:thumb.map(b=>b?.quaternion.clone())};
  });
+ // Undo most of the parent's tilt, retaining its yaw. This makes the
+ // resting arm hang towards the floor while the torso leans.
+ const reference=arms.find(a=>a.upper)?.upper;
+ const up=reference?.position.clone().set(0,1,0),local=up?.clone();
+ const tilt=reference?.quaternion.clone(),identity=tilt?.clone().identity();
+ let trackedPlan,swing;
  const ease=x=>x<=0?0:x>=1?1:x*x*(3-2*x);
  const pulse=(t,a,b,c,d)=>ease((t-a)/(b-a))*ease((d-t)/(d-c));
  // Each look has a short travel, a hold and its own return. Keep the
@@ -39,9 +47,10 @@ export function gestureDriver(vrm){
   [16.63,16.76,17.02,17.18,.077,.027]
  ];
  let yaw=0,pitch=0;
- function pose(seconds,p,free=false){
+ function pose(seconds,p,free=false,glance=.4){
   const s=seconds%18,sign=p.side??1;
   const k=p.still?0:(p.amount??1)*((p.soft||p.d?.face==='tired') ? .72 : 1);
+  if(k&&trackedPlan!==p){swing=armSwingTrack(p);trackedPlan=p}
   yaw=pitch=0;
   if(k&&!p.d?.gaze){
    let turn=0,nod=0;
@@ -50,8 +59,8 @@ export function gestureDriver(vrm){
     yaw+=y*now;pitch+=x*now;turn+=y*follow;nod+=x*follow;
    }
    const strength=Math.min(1.06,k);
-   yaw*=sign*strength;pitch*=facing*strength;
-   head?.rotateY(turn*sign*strength*(eyes.length ? .31 : .67));
+   yaw*=sign*strength*glance;pitch*=facing*strength;
+   head?.rotateY(turn*sign*strength*glance*(eyes.length ? .31 : .67));
    if(p.tilt!==false)head?.rotateX(nod*facing*strength*.38);
   }
   for(const {side,upper,lower,wrist,fingers,thumb,rest} of arms){
@@ -59,8 +68,7 @@ export function gestureDriver(vrm){
    if(!k)continue;
    const lead=side===-sign;
    const wave=lead&&p.wave&&!free?pulse(s,14.2,15.15,16.85,17.78):0;
-   // Open one palm near the start of the full shot. The other hand
-   // answers later and with a shorter reach. Give the wrist time to settle.
+   // Keep the previous finger phrasing while the arms hang freely.
    const reach=t=>lead?
     .35*pulse(t,.24,.81,1.2,2.27)+pulse(t,3.59,4.66,5.01,6.35)
     +.43*pulse(t,8,8.75,9.09,10.28)+.52*pulse(t,13.73,14.72,15.27,16.75):
@@ -72,25 +80,42 @@ export function gestureDriver(vrm){
     .64*pulse(t,.53,1.19,1.46,2.26)+.95*pulse(t,3.54,4.49,4.85,6.29)
     +pulse(t,7.67,8.46,8.71,9.9)+.72*pulse(t,12.25,13.19,13.72,15.21)
     +.42*pulse(t,16.48,16.95,17.12,17.67);
-   const lift=reach(s)*k*(1-wave),bend=reach(s-.12)*k*(1-wave);
-   const open=reach(s-.22)*k*(1-wave),tuck=squeeze(s)*k*(1-wave);
-   upper?.rotateZ(side*facing*(.145*lift+.038*tuck));
-   lower?.rotateY(-side*(.34*bend+.115*tuck));
-   lower?.rotateX(side*facing*(.24*open-.094*tuck));
-   wrist?.rotateY(side*(.19*open-.151*tuck));
-   wrist?.rotateZ(side*facing*(.135*open-.087*tuck));
-   wrist?.rotateX(side*facing*(.24*open-.15*tuck+.135*wave*Math.sin((s-15.32)*7.1)));
+   const loose=1-wave;
+   const open=reach(s-.22)*k*loose,tuck=squeeze(s)*k*loose;
+   // The base pose already includes a small elbow bend. Bring the arm
+   // closer to the hip and let it pass the skirt. Preserve the full wave.
+   const relax=loose*(p.d?.face==='tired' ? .77 : 1);
+   const lag=(delay,axis)=>swing(s-delay,axis)*loose;
+   const depth=delay=>lag(delay,1)-side*lag(delay,2);
+   const x=lag(0,0),z=depth(0);
+   if(upper?.parent&&loose){
+    upper.parent.getWorldQuaternion(tilt).invert();
+    local.copy(up).applyQuaternion(tilt);
+    tilt.setFromUnitVectors(up,local).slerp(identity,1-.83*relax);
+    upper.quaternion.premultiply(tilt);
+   }
+   // Soften the backward arc by bending the elbow, without pushing
+   // the arm sideways or pinning the hand against an outfit.
+   const bend=.43*loose*(Math.hypot(z,.055)-z);
+   upper?.rotateY(side*(-.024*relax-z-.6*bend));
+   upper?.rotateZ(facing*(x-side*.052*relax));
+   lower?.rotateY(side*(.024*relax-.036*tuck-.46*depth(.08)-bend));
+   lower?.rotateZ(facing*(.44*lag(.08,0)-side*.090*relax));
+   lower?.rotateX(side*facing*(.094*open-.065*tuck+.34*depth(.14)));
+   wrist?.rotateY(side*(.19*relax+.30*bend+.055*open-.045*tuck-.56*depth(.14)));
+   wrist?.rotateZ(facing*(.53*lag(.15,0)-side*(.166*relax+.036*tuck)));
+   wrist?.rotateX(side*facing*(.088*open-.069*tuck+.135*wave*Math.sin((s-15.32)*7.1)));
    for(let i=0;i<4;i++){
     const [base,mid,tip]=fingers[i];
     const spread=reach(s-.23-i*.036)*(1-wave);
     const close=squeeze(s-.046*(3-i))*(1-wave);
     const ripple=wave*(.5+.5*Math.sin((s-15.05)*6.7-i*.63));
-    const curl=k*((.22+i*.048)*close-(.072+i*.026)*spread+(.10+i*.025)*ripple);
+    const curl=k*((.15+i*.036)*close-(.072+i*.026)*spread+(.10+i*.025)*ripple);
     const z=-side*facing*curl;
     base?.rotateY(side*k*(i-1.45)*(.055*spread+.044*ripple-.015*close));
     base?.rotateZ(z*.8);mid?.rotateZ(z*1.24);tip?.rotateZ(z*.66);
    }
-   thumb[0]?.rotateY(-side*(.20*open+.12*wave-.092*tuck));
+   thumb[0]?.rotateY(-side*(.11*open+.12*wave-.075*tuck));
    thumb[1]?.rotateZ(-side*facing*(.23*tuck+.06*wave));
    thumb[2]?.rotateZ(-side*facing*(.14*tuck+.054*open));
   }

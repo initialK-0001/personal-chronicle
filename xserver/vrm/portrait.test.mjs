@@ -105,3 +105,14 @@ test('いつもの表情の小さな開きと強さ0％、明示した目のJoy�
  mixer.set([0,slot('happy'),100]);drive();mixer.apply(0);assert.equal(map.happy.weight,1);
  mixer.set([0]);drive();mixer.apply(13.7);assert.equal(map.aa.weight,0);
 });
+
+test('視線の設定は未指定で40％。指定した0％、100％、眉と口元の強さを区別する',()=>{
+ const {mixer,map,drive,slot}=rig();
+ const base=[0,slot('neutral'),100,slot('Fcl_MTH_Fun'),30];
+ for(const n of [0,1,40,68,100]){
+  mixer.set([...base,65534,n,65535,0]);drive();mixer.apply(1);
+  assert.equal(mixer.glance,n/100);
+  assert.equal(map.Fcl_MTH_Fun.weight,.3);
+ }
+ for(const data of [[],base,[...base,65535,10]]){mixer.set(data);assert.equal(mixer.glance,.4)}
+});

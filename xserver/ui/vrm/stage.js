@@ -112,10 +112,12 @@ function portraitPanel(stage,onEdit){
  const panel=document.createElement('div');
  panel.innerHTML=`<section class="vs-face" aria-label="表情の動き">
   <div class="vs-face-body">
-   <div class="vs-chips"><button type="button" data-play-face>顔の動きを見る</button><button type="button" data-zoom>顔を拡大</button></div>
+   <div class="vs-chips"><button type="button" data-play-face>顔の動きを見る</button><button type="button" data-zoom>顔を拡大</button><button type="button" id="vs-glance-pause" data-glance-pause>横目で一時停止</button></div>
+   <div class="vs-face-mix"><label for="vs-glance">視線の横振れ幅</label><input type="range" id="vs-glance" min="0" max="100" step="1" value="40" aria-describedby="vs-glance-hint"><output for="vs-glance">40%</output></div>
+   <p id="vs-glance-hint"><strong id="vs-glance-note"></strong>0％で横にそらさず、100％で従来の幅です。カメラ追従はオンのとき200％のままです。</p>
    <div class="vs-face-mix" data-natural hidden><label for="vs-natural">眉と口元の動き</label><input type="range" id="vs-natural" min="0" max="100" value="0"><output for="vs-natural">0%</output></div>
-   <div class="vs-face-mix"><label for="vs-mix">自動表情の強さ</label><input type="range" id="vs-mix" min="0" max="100" value="100"><output for="vs-mix">100%</output></div>
-   <p><strong data-paused></strong>紹介中はときどき口を開きます。「顔を拡大」で口の開き具合を止めて確認できます。</p>
+   <div data-expressions><div class="vs-face-mix"><label for="vs-mix">自動表情の強さ</label><input type="range" id="vs-mix" min="0" max="100" value="100"><output for="vs-mix">100%</output></div>
+   <p><strong data-paused></strong>紹介中はときどき口を開きます。「顔を拡大」で口の開き具合を止めて確認できます。</p></div>
   </div>
  </section>
  <details class="vs-face">
@@ -136,6 +138,7 @@ function portraitPanel(stage,onEdit){
  const find=selector=>panel.querySelector(selector),box=find('details');
  const info=find('small'),list=find('.vs-face-list'),mix=find('#vs-mix'),output=find('output[for="vs-mix"]');
  const natural=find('#vs-natural'),naturalValue=find('output[for="vs-natural"]');
+ const glance=find('#vs-glance'),glanceValue=find('output[for="vs-glance"]');
  let customMotion=null,center=[],canMove=false;
  const defaultMotion=()=>canMove&&weights.get(center[0])===100&&weights.has(center[1])?45:0;
  const filter=find('select'),search=find('[type=search]'),preset=find('[data-preset]');
@@ -153,28 +156,32 @@ function portraitPanel(stage,onEdit){
  let fields=[],original=[],usual=[],weights=new Map();
  const values=()=>{
   const values=[Number(mix.value),...[...weights].sort((a,b)=>a[0]-b[0]).flat()];
+  if(glance.value!==glance.defaultValue)values.push(65534,Number(glance.value));
   if(customMotion!==null)values.push(65535,customMotion);
   return values.length===1&&values[0]===100?[]:values;
  };
- const load=data=>{
+ const load=(data,keepGlance=false)=>{
+  if(!keepGlance)glance.value=glance.defaultValue;
   mix.value=String(data[0]??100);weights.clear();
   customMotion=null;
   for(let i=1;i<data.length;i+=2){
-   if(data[i]===65535)customMotion=data[i+1];else weights.set(data[i],data[i+1]);
+   if(data[i]===65534)glance.value=String(data[i+1]);
+   else if(data[i]===65535)customMotion=data[i+1];else weights.set(data[i],data[i+1]);
   }
  };
  function update(emit=true){
   const data=values();
   natural.value=String(customMotion??defaultMotion());
+  glanceValue.textContent=glance.value+'%';
   naturalValue.textContent=natural.value+'%';
   output.textContent=mix.value+'%';
   const off=[];
   if(canMove&&natural.value==='0')off.push('眉と口元の動き');
   if(mix.value==='0')off.push('自動表情');
   find('[data-paused]').textContent=off.length?off.join('・')+'は0％です。':'';
-  for(const input of [natural,mix])input.setAttribute('aria-valuetext',input.value+'％');
+  for(const input of [glance,natural,mix])input.setAttribute('aria-valuetext',input.value+'％');
   info.textContent=!fields.length?'調整できる表情がありません':data.length?(weights.size?'手動 '+weights.size+'項目':'自動 '+mix.value+'％'):'自動';
-  find('[data-auto]').disabled=!data.length;
+  find('[data-auto]').disabled=!weights.size&&customMotion===null&&mix.value==='100';
   find('[data-restore]').disabled=JSON.stringify(data)===JSON.stringify(original);
   if(emit){stage.face(data);onEdit()}
  }
@@ -224,11 +231,13 @@ function portraitPanel(stage,onEdit){
   if(!show.length)list.textContent=q?'一致する表情がありません。':kind==='調整済み'?'まだ調整した項目はありません。':'該当する表情がありません。';
   list.scrollTop=0;
  }
- function showCommon(data){
-  load(data);filter.value='よく使う';search.value='';draw();update();
+ function showCommon(data,keepGlance=true){
+  load(data,keepGlance);filter.value='よく使う';search.value='';draw();update();
  }
  filter.onchange=()=>{search.value='';draw()};
  search.oninput=draw;
+ glance.oninput=()=>update();
+ find('[data-glance-pause]').onclick=()=>stage.seek(11.26);
  mix.oninput=()=>update();
  natural.oninput=()=>{
   const n=Number(natural.value);
@@ -238,7 +247,7 @@ function portraitPanel(stage,onEdit){
  find('[data-zoom]').onclick=()=>stage.seek(13.7);
  find('[data-auto]').onclick=()=>showCommon([]);
  find('[data-zero]').onclick=()=>showCommon([0]);
- find('[data-restore]').onclick=()=>showCommon(original);
+ find('[data-restore]').onclick=()=>showCommon(original,false);
  preset.onclick=()=>showCommon(usual);
  box.ontoggle=()=>{
   document.body.classList.toggle('vs-face-open',box.open&&!panel.hidden);
@@ -266,7 +275,7 @@ function portraitPanel(stage,onEdit){
   usual=[0,...chosen.sort((a,b)=>a[0]-b[0]).flat()];
   preset.hidden=!supported;
   find('[data-hint]').textContent=supported?'いつもの表情　通常100％・眉の喜び30％・楽しげな目35％・口30％':'このモデルで使える表情を表示しています。';
-  find('section').hidden=box.querySelector('.vs-face-body').hidden=!fields.length;
+  find('[data-expressions]').hidden=box.querySelector('.vs-face-body').hidden=!fields.length;
   panel.hidden=false;search.value='';filter.value='よく使う';update(false);draw();
  }
  reset();
@@ -297,6 +306,10 @@ async function desk(){
   get('contact-help').textContent=contact.checked?
    'オン　カメラを追いながら（200％）、ときどき視線を外します。「正面」と指定すると視線を外しません。':
    'オフ　カメラを追わず、しぐさに合わせて視線を動かします。';
+  const fixed=direction.amount==='still'||!!direction.gaze;
+  get('glance-note').textContent=fixed?'現在はプロンプトの静止・視線指定が優先されます。':'';
+  get('glance').disabled=fixed;
+  get('glance-pause').disabled=fixed;
   const summary=describe(direction);
   result.dataset.unknown=String(!summary&&!!prompt.value.trim());
   result.textContent=summary?'反映する指定　'+summary:prompt.value.trim()?

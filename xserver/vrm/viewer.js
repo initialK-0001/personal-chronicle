@@ -129,7 +129,7 @@ export async function viewer(host,buffer,options){
   if(free)orbit.update();
   drive(s,plan,v.yaw,free);
   portrait.apply(s,plan,free);
-  gestures.pose(s,plan,free);
+  gestures.pose(s,plan,free,portrait.glance);
   if(!free)camera(v);
   updateModel(cam,contact,dt);
   gestures.gaze();
