@@ -147,6 +147,7 @@ try {
     if($path==='/api/public/comments'&&$method==='POST'){$comments->submit($input,$_SERVER['REMOTE_ADDR']??'unknown');respond(['received'=>true],202);}
     if(in_array($path,['/admin','/admin.html','/admin/dialogues','/admin/comments','/admin/legacy-edit','/admin/contact','/admin/works','/admin/history'],true)&&!$auth->loggedIn()){header('Location: /login',true,303);exit;}
     $auth->guard();
+    if ($path==='/api/admin/nichijo' && $method==='POST') respond(Chronicle\Nichijo::history($store,$input));
     if ($method==='GET' && $path==='/admin/history') {
         $key = Chronicle\Gallery::param('post');
         if (!preg_match('/^(?:legacy-)?[1-9][0-9]{0,18}$/D',$key)) throw new Chronicle\Failure('記事がありません',404);

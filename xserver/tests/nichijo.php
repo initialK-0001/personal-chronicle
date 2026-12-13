@@ -45,3 +45,23 @@ ensureTalk(!isset(Nichijo::cast($db->publicPosts())['rouge']),'no private speake
 $cast=Nichijo::cast([$doc,$gallery]);
 ensureTalk(count($cast)===3&&$cast['rouge']['url']==='/exhibitions/3?character=43','also link the second listener');
 echo "OK nichijo\n";
+
+$connect=['post'=>(string)$draftId,'room'=>str_repeat('a',32)];
+$list=fn()=>Nichijo::history($db,['op'=>'list','links'=>[$connect]]);
+$get=fn()=>Nichijo::history($db,['op'=>'read']+$connect);
+$info=$list()['items'];
+ensureTalk(count($info)===1 && $info[0]['count']===1 && $info[0]['title']==='春の便り' && !isset($info[0]['blocks']),'header only');
+ensureTalk(Nichijo::history($db,['op'=>'list','links'=>[['room'=>str_repeat('b',32)]+$connect]])['items']===[],'mapping');
+ensureTalk($get()['version']===0,'no private state');
+$meta=$connect+['op'=>'attach','revision'=>2,'version'=>0,'sealed'=>str_repeat('s',80),'digest'=>str_repeat('c',64)];
+ensureTalk(Nichijo::history($db,$meta)['version']===1 && Nichijo::history($db,$meta)['version']===1,'retry');
+ensureTalk($get()['sealed']===$meta['sealed']&&!str_contains(Store::json([$db->publicPosts(),$db->state()]),$meta['sealed']),'admin only');
+try{Nichijo::history($db,['digest'=>str_repeat('e',64)]+$meta);throw new RuntimeException('stale save');}catch(Failure $e){ensureTalk($e->status===409,'conflict');}
+$db->change($draftId,2,'trash');
+ensureTalk($list()['items']===[],'hide when trashed');
+foreach(['read','attach'] as $op){
+    try{Nichijo::history($db,['op'=>$op]+$meta);throw new RuntimeException('trash visible');}catch(Failure $e){ensureTalk($e->status===404,'trash');}
+}
+$db->change($draftId,3,'restore');
+ensureTalk($list()['items'][0]['published']===true && $get()['sealed']===$meta['sealed'],'restore');
+echo "OK history\n";
