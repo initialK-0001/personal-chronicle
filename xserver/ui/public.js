@@ -2,7 +2,7 @@ import {returnPosition,restoreTimelinePosition} from '/timeline-position.js';
 import {mountDateFilter} from '/date-filter.js';
 import {mountComments} from '/comments.js';
 const samples=[];
-import {timelineHTML,characterLinks,collectionEligible,timelineDate,publicBlockHTML} from './timeline.js';
+import {nichijoHTML,setNichijoCast,timelineHTML,characterLinks,collectionEligible,timelineDate,publicBlockHTML} from './timeline.js';
 'use strict';
 const $=s=>document.querySelector(s),$$=s=>[...document.querySelectorAll(s)];
 const esc=s=>String(s??'').replace(/[&<>"']/g,c=>({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[c]));
@@ -21,13 +21,13 @@ function render(){dateFilter.refresh();const filterKey=JSON.stringify([view,sear
 // Do not load a second copy of each player in the hidden timeline on article pages.
 $('#feed').innerHTML=new URLSearchParams(location.search).get('post')?'':posts.slice(0,visibleLimit).map(p=>timelineHTML(p,postURL(p),false)).join('');
 let more=$('#loadMorePosts');if(!more){more=document.createElement('button');more.id='loadMorePosts';more.textContent='さらに表示';$('#feed').after(more);}more.hidden=posts.length<=visibleLimit||new URLSearchParams(location.search).has('post');more.onclick=()=>{visibleLimit+=50;render();};
- $$('#feed [data-destination]').forEach(el=>el.onclick=e=>{if(!e.target.closest('a,button')&&!window.getSelection()?.toString())location.href=el.dataset.destination;});
+ $$('#feed [data-destination]').forEach(el=>el.onclick=e=>{if(!e.target.closest('a,button,.nichijo-face')&&!window.getSelection()?.toString())location.href=el.dataset.destination;});
  $$('#feed [data-edit]').forEach(el=>el.onclick=()=>editPost(allPosts().find(p=>p.id===el.dataset.edit)));
  renderPage();if(!loading)restoreTimelinePosition();
 const themes=['すべて',...new Set(allPosts().flatMap(p=>p.tags))];$('#themes').innerHTML=themes.map(t=>`<button data-tag="${esc(t)}" class="${(t==='すべて'&&!tag)||tag===t?'active':''}">${esc(t)}</button>`).join('');$$('#themes button').forEach(b=>b.onclick=()=>{tag=b.dataset.tag==='すべて'?'':b.dataset.tag;applyBrowseFilters();});}
 function applyBrowseFilters(){const q=new URLSearchParams();if(view!=='all')q.set('view',view);if(search)q.set('search',search);if(tag)q.set('theme',tag);if(new URLSearchParams(location.search).has('works'))q.set('works','1');const url=dateFilter.withPeriod(basePage+(q.size?'?'+q:''));if(new URLSearchParams(location.search).has('post')||new URLSearchParams(location.search).has('edit')){location.href=url;return;}history.replaceState(null,'',url);render();}
 function clearFilters(){dateFilter.clear();if(location.search){location.href=basePage;return;}search='';tag='';view='all';$('#search').value='';$$('[data-view]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.view==='all')));render();}
-function renderContent(p){return `${p.sample?'<p class="hint">表示確認用の記事</p>':''}<div class="rendered"><div class="hint">${dateLabel(p)}${p.updatedAt&&p.updatedAt!==p.date?'　更新 '+esc(new Date(p.updatedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})):''} ${p.tags.map(esc).join(' / ')}</div>${characterLinks(p)}${p.title?`<h1>${esc(p.title)}</h1>`:''}${p.blocks.map(publicBlockHTML).join('')}</div>`;}
+function renderContent(p){return `${p.sample?'<p class="hint">表示確認用の記事</p>':''}<div class="rendered"><div class="hint">${dateLabel(p)}${p.updatedAt&&p.updatedAt!==p.date?'　更新 '+esc(new Date(p.updatedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})):''} ${p.tags.map(esc).join(' / ')}</div>${characterLinks(p)}${p.title?`<h1>${esc(p.title)}</h1>`:''}${nichijoHTML(p)??p.blocks.map(publicBlockHTML).join('')}</div>`;}
 
 
 const basePage='/';
@@ -90,4 +90,4 @@ $$('[data-view]').forEach(b=>b.onclick=()=>{view=b.dataset.view;$$('[data-view]'
 
 render();
 
-(async()=>{try{const r=await fetch('/api/public/posts',{cache:'no-store'});if(!r.ok)throw Error();const data=await r.json();state.posts=data.posts;loading=false;render();}catch{loading=false;loadError=true;render();}})();
+(async()=>{try{const r=await fetch('/api/public/posts',{cache:'no-store'});if(!r.ok)throw Error();const data=await r.json();setNichijoCast(data.nichijoCast);state.posts=data.posts;loading=false;render();}catch{loading=false;loadError=true;render();}})();

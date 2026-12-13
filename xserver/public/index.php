@@ -100,7 +100,8 @@ try {
     if($path==='/api/public/comments'&&$method==='GET')respond(['comments'=>$comments->published(is_string($_GET['post']??null)?$_GET['post']:'')]);
     if($path==='/api/public/posts'){
         if($method!=='GET')throw new Chronicle\Failure('未対応の操作です',405);
-        respond(['posts'=>array_merge(Chronicle\PublicCharacters::feed($store,$legacy),$cards())]);
+        $feed=Chronicle\PublicCharacters::feed($store,$legacy);
+        respond(['posts'=>array_merge($feed,$cards()),'nichijoCast'=>Chronicle\Nichijo::cast($feed)]);
     }
     if(preg_match('~^/api/public/images/([a-f0-9]{64})$~D',$path,$m)&&$method==='GET')(new Chronicle\Media($store,$config['images']??''))->serve($m[1],true,$legacy->referencesImage($m[1]));
     if($method==='GET'&&str_starts_with($path,'/wp-content/uploads/'))$legacy->media($path,$config['legacy_uploads']??'');
@@ -223,7 +224,14 @@ try {
     if($method==='GET'&&in_array($path,['/admin','/admin.html','/admin.js'],true)){if($path==='/admin.js'){header('Content-Type: text/javascript');readfile(__DIR__.'/../ui/admin.js');exit;}$html=file_get_contents(__DIR__.'/../ui/admin.html');if($dialoguesEnabled)$html=str_replace('<!-- dialogues -->','<a href="/admin/dialogues">対話記録を読む</a>',$html);serveHTML($html);}
     if($method==='GET'&&preg_match('~^/api/images/([a-f0-9]{64})$~D',$path,$m))(new Chronicle\Media($store,$config['images']??''))->serve($m[1],false);
     if($path==='/api/state'){
-        if($method==='GET')respond($store->state());
+        if($method==='GET'){
+            $result=$store->state();
+            if (isset($_GET['nichijo'])) {
+                $s=$result['state'];
+                $result['nichijoCast']=Chronicle\Nichijo::cast(array_merge($s['posts'],$s['trash']),$store);
+            }
+            respond($result);
+        }
         if($method!=='POST')throw new Chronicle\Failure('未対応の操作です',405);
         $id=$input['id']??($input['post']['id']??'');if(!ctype_digit((string)$id))throw new Chronicle\Failure('投稿IDを確認してください');
         $version=$input['etag'][(string)$id]??null;if(!is_int($version))throw new Chronicle\Failure('投稿を読み直してください',409);

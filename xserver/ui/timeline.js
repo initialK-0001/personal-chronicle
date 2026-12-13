@@ -133,6 +133,119 @@ function characterCard(post,postURL){
    <div class="postmeta"><span class="post-tags">${post.tags.map(esc).join(' / ')}</span><time datetime="${esc(post.date)}">${post.date?timelineDate(post.date):''}</time><a href="${esc(postURL)}#comments">コメント</a></div>
   </div>${photos}</article>`;
 }
+// 自動日常系 v1. Offsets count Unicode code points, not bytes or UTF-16 units.
+const castNames={karen:'加恋',midori:'美都理',rouge:'Rouge',violet:'Violet',frieda:'Frieda'};
+const defaultBubbles={karen:'rose',midori:'mint',rouge:'coral',violet:'lilac',frieda:'lemon'};
+const bubbleColors=new Set('mint sky lilac rose peach lemon lime soda coral sand pine marine dusk plum wine white ivory silver charcoal black'.split(' '));
+const memberLinks=new Map();
+export function setNichijoCast(cast) {
+ memberLinks.clear();
+ for(const [id,name] of Object.entries(castNames)){
+  const profile=cast?.[id];
+  const face=typeof profile?.face==='string' && /^UklGR[A-Za-z0-9+/]+=*$/.test(profile.face);
+  const url=/^\/exhibitions\/[1-9]\d{0,17}\?character=[1-9]\d{0,19}$/.test(profile?.url)?profile.url:'';
+  const style=typeof document!=='undefined' && document.documentElement?.style;
+  if(style){
+   if(face)style.setProperty('--nichijo-'+id,'url("data:image/webp;base64,'+profile.face+'")');
+   else style.removeProperty('--nichijo-'+id);
+  }
+  memberLinks.set(id,{face,url,name});
+ }
+}
+function portrait(id,name) {
+ const {face,url}=memberLinks.get(id)||{};
+ const inside=face?'':esc(name[0]);
+ const attrs=`class="nichijo-face nichijo-${id}"`;
+ return url?`<a ${attrs} href="${esc(url)}" aria-label="${esc(name)}の紹介ページ">${inside}</a>`
+  :`<span ${attrs} role="img" aria-label="${esc(name)}">${inside}</span>`;
+}
+const warning='この会話には、加恋との内緒話が含まれています。';
+const marked=b=>b.type==='paragraph'&&(b.nichijo?.v===1||b.nichijo?.v===0||/^nichijo-[a-f0-9-]{7,48}-(?:1-[1-9]\d{0,5}|[1-9]\d{0,2})$/.test(b.id));
+function decodeTurn(text,id,color,lead) {
+ if(text===warning&&!id)return {notice:text};
+ const newline=text.indexOf('\n');
+ if(newline<1)return null;
+ const label=text.slice(0,newline), rest=text.slice(newline+1);
+ const quote=label==='美都理が紹介したぐりさんの感想';
+ const relay=label==='【みんなへの伝言】預かった原文';
+ const secret=label==='【内緒話】あなた → 加恋';
+ const expected=quote?'midori':relay||secret?'karen':Object.keys(castNames).find(k=>castNames[k]===label);
+ if(!expected||(id!==undefined&&id!==expected))return null;
+ id=expected;
+ const row={id,color:bubbleColors.has(color)?color:defaultBubbles[id],body:rest,name:castNames[id]};
+ if(!quote&&!relay&&!secret)return row;
+ const sep='\n'+(secret?'【内緒話】加恋 → あなた':row.name)+'\n';
+ const offset=lead===undefined?rest.indexOf(sep):Array.from(rest).slice(0,lead).join('').length;
+ if(relay&&(offset===rest.length||offset===-1))return {...row,label,quote:rest,body:''};
+ if(offset<=0||!rest.startsWith(sep,offset))return null;
+ return {...row,label,quote:rest.slice(0,offset),body:rest.slice(offset+sep.length),secret};
+}
+function decodeBlock(b){
+ const text=b.text||'';
+ if(b.nichijo?.v!==1){
+  // Only explicitly marked old paragraphs qualify. Ordinary diary text stays untouched.
+  return text.split(/\n\n(?=(?:\d{4}\/\d\d\/\d\d \d\d:\d\d:\d\d　)?(?:加恋|美都理|Rouge|Violet|Frieda|【みんなへの伝言】預かった原文|【内緒話】あなた → 加恋|美都理が紹介したぐりさんの感想)\n)/u)
+   .map(s=>decodeTurn(s.replace(/^\d{4}\/\d\d\/\d\d \d\d:\d\d:\d\d　/,'')));
+ }
+ const parts=b.nichijo.parts;
+ if(!Array.isArray(parts)||!parts.length)return [];
+ const chars=Array.from(text),rows=[];
+ let pos=0;
+ for(const part of parts){
+  if(!Array.isArray(part)||part.length!==4)return [];
+  const [id,color,len,lead]=part;
+  if(!Number.isSafeInteger(len)||len<1||!Number.isSafeInteger(lead)||lead<0)return [];
+  if(pos){if(chars[pos]!=='\n'||chars[pos+1]!=='\n')return [];pos+=2;}
+  rows.push(decodeTurn(chars.slice(pos,pos+len).join(''),id,color,lead));
+  pos+=len;
+ }
+ return pos===chars.length?rows:[];
+}
+
+export function nichijoHTML(post,limit=Infinity,admin=false) {
+ if(!post.blocks.some(marked))return null;
+ let left=limit,html='';
+ function clip(text){
+  if(left===Infinity)return esc(text);
+  const chars=characters(text),visible=chars.slice(0,left);
+  left-=visible.length;
+  return esc(visible.join(''))+(visible.length<chars.length?'…':'');
+ }
+ for(const [i,b] of post.blocks.entries()){
+  if(!left)break;
+  if(i===0&&b.type==='link'&&/^https?:\/\/[^\s\\]+$/i.test(b.url)){
+   html+=`<div class="nichijo-origin">元記事 <a href="${esc(b.url)}" target="_blank" rel="noopener noreferrer">${clip(b.url)}</a></div>`;
+   continue;
+  }
+  const rows=marked(b)?decodeBlock(b):[];
+  if(!rows.length||rows.includes(null)){
+   // Mixed posts and owner edits retain their actual content and formatting.
+   if(limit===Infinity)html+=admin?blockHTML(b):publicBlockHTML(b);
+   else if(b.type!=='image')html+='<p>'+clip(blockText(b))+'</p>';
+   continue;
+  }
+  for(const row of rows){
+   if(!left)break;
+   if(row.notice){html+='<div class="nichijo-notice">'+clip(row.notice)+'</div>';continue;}
+   const {id,name,color,body,quote,label,secret}=row;
+   const header=secret?'【内緒話】加恋 → あなた':name;
+   if(left<=characters(label||header).length+1){left=0;break;}
+   let content='';
+   if(quote){
+    content=`<div class="nichijo-quote"><small>${clip(label)}</small>${clip('\n'+quote)}</div>`;
+    if(left&&body)left--;
+   }
+   if(left&&body){
+    const heading=clip(header);
+    if(left)left--;
+    if(left)content+=`<strong>${heading}</strong><div class="nichijo-bubble">${clip(body)}</div>`;
+   }
+   if(content)html+=`<div class="nichijo-turn" data-bubble="${color}">${portrait(id,name)}<div class="nichijo-lines">${content}</div></div>`;
+  }
+ }
+ return '<div class="nichijo-talk">'+html+'</div>';
+}
+
 export function timelineHTML(post,url,admin=false){
  if(!admin && post.work?.role==='work' && post.characterWork?.url) return characterCard(post,url);
  const info=summary(post);
@@ -145,7 +258,7 @@ export function timelineHTML(post,url,admin=false){
  const blocks=excerptBlocks(post,false);
  const excerpt=admin?blocks.map(blockText).join('\n'):'';
  const content=admin?(excerpt?`<p>${esc(excerpt)}${info.length>400?'…':''}</p>`:''):videoProse(blocks,'',info.length>400);
- const body=content+(!article&&image?`<a class="post-image-link" href="${esc(url)}" aria-label="投稿全体を見る">${blockHTML(image)}</a>`:'');
+ const body=(nichijoHTML(post,400,admin)??content)+(!article&&image?`<a class="post-image-link" href="${esc(url)}" aria-label="投稿全体を見る">${blockHTML(image)}</a>`:'');
  const thumbnail=article&&image?`<a class="article-thumbnail" href="${esc(url)}" aria-label="${esc(post.title||'投稿全体を見る')}"><img src="${esc(image.src)}" alt="${esc(image.alt||'投稿画像')}" loading="lazy"${(image.src.startsWith('https://vroid-hub.pximg.net/') || (admin && image.src===post.hubThumbnail))?' referrerpolicy="no-referrer"':''}></a>`:'';
  return `<article data-post-id="${esc(post.id)}" class="timeline-post ${article?'article-row':'short-post'} ${thumbnail?'has-thumbnail':''}" ${linked?`data-destination="${esc(url)}"`:''}>${thumbnail}<div class="entry-body">${admin?'':characterLinks(post)}${post.sample?'<p class="hint">表示確認用の記事</p>':''}${admin&&!post.sample?adminStatusBadge(post):''}${heading}<div class="timeline-content">${body}</div><div class="postmeta">${!admin&&post.postCharacters?.length&&!linked?`<a class="readmore" href="${esc(url)}">投稿を見る</a>`:''}${info.truncated?`<a class="readmore" href="${esc(url)}">${info.images>1?'投稿全体を見る':'続きを読む'}</a>`:''}<span class="post-tags">${post.tags.map(esc).join(' / ')}</span><time datetime="${esc(stamp||'')}">${date}</time>${!admin?`<a href="${esc(url)}#comments">コメント</a>`:String()}</div></div>${admin&&!post.sample?`<div class="post-management">${post.visibility==='trash'?`<button data-restore="${esc(post.id)}">戻す</button>`:`<button data-edit="${esc(post.id)}">編集</button>${post.visibility==='public'?`<button data-unpublish="${esc(post.id)}">非公開にする</button>`:''}<button data-trash="${esc(post.id)}">削除</button>`}</div>`:''}</article>`;
 }

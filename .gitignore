@@ -22,3 +22,4 @@ xserver/config.json
 xserver/var/
 
 xserver/vendor/
+/xserver/src/nichijo-faces.json

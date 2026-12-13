@@ -2,6 +2,7 @@
 declare(strict_types=1);
 namespace Chronicle;
 use PDO;
+require_once __DIR__.'/Nichijo.php';
 use RuntimeException;
 final class Failure extends RuntimeException {
     public int $status;
@@ -43,6 +44,7 @@ final class Store {
             $x=['type'=>$b['type'],'text'=>$s($b['text']??'',200000)];
             if(isset($b['id']))$x['id']=$s($b['id'],80);
             if($b['type']==='link'){$url=$s($b['url']??'',4000);if(!filter_var($url,FILTER_VALIDATE_URL)||!in_array(strtolower(parse_url($url,PHP_URL_SCHEME)??''),['http','https'],true))throw new Failure('リンクが不正です');$x['url']=$url;}
+            if ($b['type']==='paragraph' && isset($b['nichijo'])) $x['nichijo']=Nichijo::metadata($b);
             $out['blocks'][]=$x;
         }
         $out['work']=Works::relation($p['work']??null);
@@ -106,7 +108,7 @@ final class Store {
     }
     public function publicPosts(bool $includeHubItems=false):array {
         $rows=$this->db->query("SELECT id,snapshot_json,published_at,updated_at FROM chronicle_posts WHERE visibility='public' ORDER BY published_at DESC,id DESC")->fetchAll();
-        $result=array_map(function($r){$p=json_decode($r['snapshot_json'],true,512,JSON_THROW_ON_ERROR);return ['id'=>(string)$r['id'],'title'=>$p['title'],'tags'=>$p['tags'],'work'=>$p['work']??null,'isExhibition'=>isset($p['exhibition']),'blocks'=>array_map(function($b){unset($b['id']);if($b['type']==='image')$b['src']=str_replace('/api/images/','/api/public/images/',$b['src']);return $b;},$p['blocks']),'date'=>$r['published_at'],'updatedAt'=>$r['updated_at']];},$rows);
+        $result=array_map(function($r){$p=json_decode($r['snapshot_json'],true,512,JSON_THROW_ON_ERROR);return ['id'=>(string)$r['id'],'title'=>$p['title'],'tags'=>$p['tags'],'work'=>$p['work']??null,'isExhibition'=>isset($p['exhibition']),'blocks'=>array_map(function($b){$b=Nichijo::publicBlock($b);if($b['type']==='image')$b['src']=str_replace('/api/images/','/api/public/images/',$b['src']);return $b;},$p['blocks']),'date'=>$r['published_at'],'updatedAt'=>$r['updated_at']];},$rows);
         require_once __DIR__.'/LegacyMemory.php';
         foreach ($rows as $i=>$row) {
             $snapshot=json_decode($row['snapshot_json'],true,512,JSON_THROW_ON_ERROR);

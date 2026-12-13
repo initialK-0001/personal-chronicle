@@ -246,3 +246,44 @@ header .brand,.mainnav button{background:transparent}.mainnav button[aria-presse
 .post-characters a:hover,.post-characters a:focus-visible{background:#d7f0df;text-decoration:underline}
 .legacy-article .post-characters,.rendered>.post-characters{margin-block:12px}
 .work-navigation .timeline-post:has(.post-characters) .entry-body{height:auto;max-height:none;contain:none}
+
+/* 談話室のアイコンと発言。画像投稿のサムネイル・画像拡大の対象外。 */
+.nichijo-talk{margin:1em 0;line-height:1.7;overflow-wrap:anywhere;min-width:0;text-align:left}
+.nichijo-origin,.nichijo-notice{margin:0 0 1.25em;font-size:.92em}
+.nichijo-origin a{text-decoration:underline;text-underline-offset:.17em;overflow-wrap:anywhere}
+.nichijo-turn{display:flex;gap:10px;align-items:flex-start;margin:0 0 18px;--ink:#202527}
+.nichijo-turn:last-child{margin-bottom:0}
+.nichijo-talk .nichijo-face{display:grid;place-items:center;flex:0 0 42px;height:42px;border-radius:12px;overflow:hidden;background:#edf1e9 var(--face,none) center/cover no-repeat;color:#345d4e;font-size:17px;font-weight:600;text-decoration:none}
+.nichijo-talk a.nichijo-face:is(:hover,:focus-visible){outline:2px solid #356354;outline-offset:2px}
+.nichijo-talk span.nichijo-face{cursor:default}
+.nichijo-lines{min-width:0;max-width:76ch}
+.nichijo-lines strong{display:block;color:#345d4e;font-size:13px;line-height:1.6}
+.nichijo-bubble,.nichijo-quote{width:fit-content;max-width:100%;box-sizing:border-box;color:var(--ink);background:linear-gradient(140deg,var(--top),var(--base) 85%);box-shadow:inset 0 0 0 1px #0001;white-space:pre-wrap;overflow-wrap:anywhere;border-radius:1px 12px 12px 12px;padding:8px 12px}
+.nichijo-quote{margin:0 0 6px}
+.nichijo-quote small{font-weight:600}
+@media(max-width:620px){.nichijo-turn{gap:7px}.nichijo-talk .nichijo-face{flex-basis:32px;height:32px;border-radius:9px}.nichijo-bubble,.nichijo-quote{padding:7px 9px}}
+.nichijo-frieda{--face:var(--nichijo-frieda,none)}
+.nichijo-karen{--face:var(--nichijo-karen,none)}
+.nichijo-midori{--face:var(--nichijo-midori,none)}
+.nichijo-rouge{--face:var(--nichijo-rouge,none)}
+.nichijo-violet{--face:var(--nichijo-violet,none)}
+.nichijo-turn[data-bubble="mint"]{--top:#e9f7f2;--base:#b8ddcf}
+.nichijo-turn[data-bubble="sky"]{--top:#f4f7ff;--base:#a6caec}
+.nichijo-turn[data-bubble="lilac"]{--top:#f8f4ff;--base:#c3afe9}
+.nichijo-turn[data-bubble="rose"]{--top:#fff3ed;--base:#edbbc9}
+.nichijo-turn[data-bubble="peach"]{--top:#fff5e9;--base:#f7b28c}
+.nichijo-turn[data-bubble="lemon"]{--top:#fffef1;--base:#f5de74}
+.nichijo-turn[data-bubble="lime"]{--top:#f7fbe4;--base:#b0d489}
+.nichijo-turn[data-bubble="soda"]{--top:#ecffff;--base:#72d6df}
+.nichijo-turn[data-bubble="coral"]{--top:#fff0e9;--base:#f78388}
+.nichijo-turn[data-bubble="sand"]{--top:#fff9ee;--base:#d6b78f}
+.nichijo-turn[data-bubble="pine"]{--top:#0d302d;--base:#266255;--ink:#ffffff}
+.nichijo-turn[data-bubble="marine"]{--top:#071a35;--base:#174873;--ink:#ffffff}
+.nichijo-turn[data-bubble="dusk"]{--top:#252c49;--base:#605d85;--ink:#ffffff}
+.nichijo-turn[data-bubble="plum"]{--top:#291837;--base:#693f76;--ink:#ffffff}
+.nichijo-turn[data-bubble="wine"]{--top:#3b1923;--base:#7b3943;--ink:#ffffff}
+.nichijo-turn[data-bubble="white"]{--top:#ffffff;--base:#ffffff}
+.nichijo-turn[data-bubble="ivory"]{--top:#fffdf5;--base:#ede4cf}
+.nichijo-turn[data-bubble="silver"]{--top:#f4f7fa;--base:#adb6c1}
+.nichijo-turn[data-bubble="charcoal"]{--top:#20252d;--base:#45484f;--ink:#ffffff}
+.nichijo-turn[data-bubble="black"]{--top:#000000;--base:#000000;--ink:#ffffff}
