@@ -209,8 +209,72 @@ function decodeBlock(b){
  return pos===chars.length?rows:[];
 }
 
+// 元の区切りが正しい場合は常にそちらを使う。引用中やセリフ中の人物名を拾わない。
+const dialogueHeading=/^(【発言】)?(加恋|美都理|Rouge|Violet|Frieda)[ \t　]*\r?\n/;
+function editedDialogue(b,colors){
+ if(b.type!=='paragraph')return [];
+ const text=(b.text||'').replace(/\r\n?/g,'\n');
+ const parts=b.nichijo?.parts;
+ if(parts&&(!Array.isArray(parts)||parts.some(p=>!Array.isArray(p)||p.length!==4)))return [];
+ // 複数の発言をまとめた段落は、発言数・順序・人物が揃う場合だけ復元する。
+ if(Array.isArray(parts)&&parts.length>1){
+  const lines=text.split(/\n\n(?=(?:加恋|美都理|Rouge|Violet|Frieda|【みんなへの伝言】預かった原文|【内緒話】あなた → 加恋|美都理が紹介したぐりさんの感想)\n)/u);
+  if(lines.length!==parts.length)return [];
+  return lines.map((line,i)=>{
+   const [id,color,,lead]=parts[i];
+   return decodeTurn(line,id,color,lead);
+  });
+ }
+ // 画像を挟むなどして区切り情報を失った伝言。原文と加恋の返答が同じ欄に
+ // 残っていたら、原文は通常の段落にし、独立した名前の行から先だけを復元する。
+ const relayTitle='【みんなへの伝言】預かった原文\n';
+ if(text.startsWith(relayTitle)){
+  const [id,color,,lead]=parts?.[0]||[];
+  if(id==='karen'&&Number.isSafeInteger(lead)&&lead>0){
+   const original=decodeTurn(text,id,color,lead);
+   if(original)return [original];
+  }
+  const sep='\n加恋\n',pos=text.indexOf(sep);
+  if(pos<=relayTitle.length||pos!==text.lastIndexOf(sep)||!text.slice(relayTitle.length,pos).trim())return [];
+  const body=text.slice(pos+sep.length);
+  if(!body.trim()||body.startsWith('\n'))return [];
+  return [{prefix:text.slice(0,pos),id:'karen',name:castNames.karen,body,
+   color:id==='karen'&&bubbleColors.has(color)?color:colors.karen||defaultBubbles.karen}];
+ }
+ const match=dialogueHeading.exec(text);
+ if(match){
+  const id=Object.keys(castNames).find(k=>castNames[k]===match[2]);
+  const body=text.slice(match[0].length);
+  if(!body.trim()||body.startsWith('\n'))return [];
+  const own=parts?.[0];
+  const color=own?.[0]===id&&bubbleColors.has(own[1])?own[1]:colors[id]||defaultBubbles[id];
+  return [{id,name:castNames[id],color,body}];
+ }
+ // 伝言等の後半を編集した場合も、預かった原文と本人の発言は分けて扱う。
+ if(parts?.length===1){
+  const [id,color,,lead]=parts[0];
+  if(lead||color==='white')return [decodeTurn(text,id,color,lead)];
+ }
+ return [];
+}
+
 export function nichijoHTML(post,limit=Infinity,admin=false) {
- if(!post.blocks.some(marked))return null;
+ // 会話情報をすべて失っても、自動日常系タグと明示的な「【発言】加恋」で戻せる。
+ // 通常の記事は名前やタグだけで変換しない。
+ const conversation=post.blocks.some(marked);
+ const manual=b=>b.type==='paragraph'&&dialogueHeading.exec(b.text||'')?.[1]&&b.text.slice(b.text.indexOf('\n')+1).trim();
+ if(!conversation&&!(post.tags?.includes('自動日常系')&&post.blocks.some(manual)))return null;
+ const colors={};
+ for(const b of post.blocks){
+  if(!marked(b)||!Array.isArray(b.nichijo?.parts))continue;
+  for(const part of b.nichijo.parts){
+   if(!Array.isArray(part))continue;
+   const [id,color]=part;
+   if(!Object.hasOwn(castNames,id)||!bubbleColors.has(color))continue;
+   if(color==='white'&&b.text?.split('\n',1)[0].includes('・'))continue;
+   colors[id]??=color;
+  }
+ }
  let left=limit,html='';
  function clip(text){
   if(left===Infinity)return esc(text);
@@ -224,7 +288,8 @@ export function nichijoHTML(post,limit=Infinity,admin=false) {
    html+=`<div class="nichijo-origin">元記事 <a href="${esc(b.url)}" target="_blank" rel="noopener noreferrer">${clip(b.url)}</a></div>`;
    continue;
   }
-  const rows=marked(b)?decodeBlock(b):[];
+  let rows=marked(b)?decodeBlock(b):[];
+  if((!rows.length||rows.includes(null))&&(conversation||manual(b)))rows=editedDialogue(b,colors);
   if(!rows.length||rows.includes(null)){
    // Mixed posts and owner edits retain their actual content and formatting.
    if(limit===Infinity)html+=admin?blockHTML(b):publicBlockHTML(b);
@@ -234,6 +299,10 @@ export function nichijoHTML(post,limit=Infinity,admin=false) {
   for(const row of rows){
    if(!left)break;
    if(row.notice){html+='<div class="nichijo-notice">'+clip(row.notice)+'</div>';continue;}
+   if(row.prefix){
+    html+='<p>'+clip(row.prefix)+'</p>';
+    if(left)left--;
+   }
    const {id,name,color,body,quote,label,secret}=row;
    const header=secret?'【内緒話】加恋 → あなた':name;
    if(left<=characters(label||header).length+1){left=0;break;}

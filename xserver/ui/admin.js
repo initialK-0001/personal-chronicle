@@ -56,14 +56,65 @@ function resize(el){el.style.height='0';el.style.height=Math.max(46,el.scrollHei
 function focusPiece(i){activeIndex=i;const b=editing.blocks[i];$('#format').value=['paragraph','heading','quote'].includes(b?.type)?b.type:'paragraph';}
 function ensureTrailing(){if(!editing.blocks.length||editing.blocks.at(-1).type!=='paragraph')editing.blocks.push(textBlock(''));}
 function drawWriting(){ensureTrailing();$('#writing').classList.toggle('arranging',arranging);$('#writing').innerHTML=editing.blocks.map((b,i)=>`<div class="piece ${esc(b.type)}" data-index="${i}"><div class="piececontrols"><button data-move="-1" ${i===0?'disabled':''} aria-label="上へ移動">上へ</button><button data-move="1" ${i===editing.blocks.length-1?'disabled':''} aria-label="下へ移動">下へ</button><button data-remove>削除</button></div>${b.type==='image'?`<figure><img src="${esc(b.src)}" alt="${esc(b.alt||'投稿画像')}"><input data-field="alt" value="${esc(b.alt)}" placeholder="画像の説明 任意" aria-label="画像の説明"></figure>`:b.type==='link'?`<input data-field="text" value="${esc(b.text)}" aria-label="リンクの表示名"><input class="url" data-field="url" value="${esc(b.url)}" aria-label="リンク先URL">`:`<textarea data-field="text" aria-label="${b.type==='heading'?'見出し':b.type==='quote'?'引用':'本文'}" placeholder="${i===0?'本文を入力 または画像を追加':'本文を入力'}" rows="1">${esc(b.text)}</textarea>`}</div>`).join('');
-$$('#writing .piece').forEach(el=>{const i=Number(el.dataset.index);el.querySelectorAll('[data-field]').forEach(input=>{input.onfocus=()=>focusPiece(i);input.oninput=()=>{editing.blocks[i][input.dataset.field]=input.value;if(input.tagName==='TEXTAREA')resize(input);collect();};if(input.tagName==='TEXTAREA'){resize(input);input.onpaste=e=>{const imgs=[...e.clipboardData.files].filter(f=>f.type.startsWith('image/'));if(imgs.length){e.preventDefault();addFiles(imgs,captureInsertion());}};}});el.querySelectorAll('[data-move]').forEach(btn=>btn.onclick=()=>{const n=i+Number(btn.dataset.move);[editing.blocks[i],editing.blocks[n]]=[editing.blocks[n],editing.blocks[i]];activeIndex=n;drawWriting();collect();});el.querySelector('[data-remove]').onclick=()=>{const removed=editing.blocks.splice(i,1)[0];drawWriting();collect();message('削除しました');const undo=document.createElement('button');undo.textContent='元に戻す';const editorId=editing.id;undo.onclick=()=>{if(editing?.id===editorId&&!$('#editor').hidden){editing.blocks.splice(i,0,removed);drawWriting();collect();}$('#toast').hidden=true;};$('#toast').append(undo);clearTimeout(message.timer);message.timer=setTimeout(()=>$('#toast').hidden=true,15000);};});}
+$$('#writing .piece').forEach(el=>{const i=Number(el.dataset.index);el.querySelectorAll('[data-field]').forEach(input=>{input.onfocus=()=>focusPiece(i);input.oninput=()=>{editing.blocks[i][input.dataset.field]=input.value;if(input.tagName==='TEXTAREA')resize(input);collect();};if(input.tagName==='TEXTAREA'){resize(input);input.onpaste=e=>{const imgs=[...e.clipboardData.files].filter(f=>f.type.startsWith('image/'));if(imgs.length){e.preventDefault();addFiles(imgs,captureInsertion());}};}});el.querySelectorAll('[data-move]').forEach(btn=>btn.onclick=()=>{const n=i+Number(btn.dataset.move);[editing.blocks[i],editing.blocks[n]]=[editing.blocks[n],editing.blocks[i]];activeIndex=n;drawWriting();collect();});el.querySelector('[data-remove]').onclick=()=>{const removed=editing.blocks.splice(i,1)[0];drawWriting();collect();message('削除しました');const undo=document.createElement('button');undo.textContent='元に戻す';const editorId=editing.id;undo.onclick=()=>{if(editing?.id===editorId&&!$('#editor').hidden){editing.blocks.splice(i,0,removed);drawWriting();collect();}$('#toast').hidden=true;};$('#toast').append(undo);clearTimeout(message.timer);message.timer=setTimeout(()=>$('#toast').hidden=true,15000);};});
+ showParagraphTools();
+}
 async function openEditor(p,initialWork=null){if(openEditor.busy)return;openEditor.busy=true;$('#newButton').disabled=true;try{if(!p){try{const r=await requestAPI('/api/admin/posts',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({title:'',tags:[],blocks:[textBlock('')],work:initialWork})});const fresh=await requestAPI('/api/state');state=fresh.state;etag=fresh.etag;p=state.posts.find(x=>x.id===String(r.post.id));}catch(e){message(e.message);return;}}if(new URLSearchParams(location.search).get('edit')!==p.id){location.assign('/admin?edit='+encodeURIComponent(p.id));return;}editing=structuredClone(p);exhibitionPreview=mountExhibitionEditor(editing,collect,requestAPI);$('#historyLink').href='/admin/history?post='+encodeURIComponent(p.id);$('#workRole').value=editing.work?.role||'';drawWorkParents(editing.work?.parent);$('#workSettings').open=!!editing.work;$('#title').value=editing.title;$('#tags').value=editing.tags.join(' ');arranging=false;activeIndex=0;$('#arrange').setAttribute('aria-pressed','false');$('#editorTitle').textContent=state.posts.some(x=>x.id===editing.id)?'投稿を編集':'投稿';$('#publishButton').textContent=state.posts.some(x=>x.id===editing.id&&x.visibility==='public')?'公開内容を更新':'公開';document.body.classList.add('editing-page');$('#editor').hidden=false;document.title='投稿を編集 | Brand-new TOKYO';drawWriting();$('#saveState').textContent=state.draft?.id===editing.id?'サーバーに保存済み':'下書き';$('#writing textarea')?.focus();}finally{openEditor.busy=false;$('#newButton').disabled=false;}}
 function drawWorkParents(selected){const role=$('#workRole').value;$('#workParentLabel').hidden=!['version','related'].includes(role);const candidates=state.posts.filter(p=>p.id!==editing?.id&&!(p.tags||[]).includes('ポーズ')&&(p.work?.role==='work'||role==='related'&&p.work?.role==='version'));$('#workParent').innerHTML='<option value="">選択してください</option>'+candidates.map(p=>`<option value="${esc(p.id)}">${esc(p.title||'無題の作品紹介')}</option>`).join('');if(selected&&!candidates.some(p=>p.id===selected))$('#workParent').innerHTML+=`<option value="${esc(selected)}">関連先を確認してください</option>`;$('#workParent').value=selected||'';}
 $('#workRole').onchange=()=>{drawWorkParents(editing.work?.parent);collect();};$('#workParent').onchange=collect;
+// 本文の追加では編集中の文章を分割しない。画像や会話情報も元のブロックに残す。
+function addParagraph(index){
+ if(!editing||uploading)return;
+ if(editing.blocks.length>=300){message('本文などのブロックは1記事に300件までです。');return;}
+ editing.blocks.splice(index,0,textBlock(''));
+ activeIndex=index;
+ drawWriting();
+ collect();
+ const field=$('#writing .piece[data-index="'+index+'"] textarea');
+ field?.focus({preventScroll:true});
+ field?.scrollIntoView({block:'center'});
+}
+const paragraphWhere=document.createElement('select');
+paragraphWhere.id='paragraphWhere';
+paragraphWhere.setAttribute('aria-label','本文の追加位置');
+for(const [value,label] of [['after','選択中の後に'],['before','選択中の前に'],['first','記事の先頭に'],['last','記事の末尾に']])
+ paragraphWhere.add(new Option(label,value));
+const addText=document.createElement('button');
+addText.id='addText';addText.type='button';addText.textContent='本文を追加';
+addText.onclick=()=>{
+ if(!editing||uploading)return;
+ const where=paragraphWhere.value;
+ paragraphWhere.value='after';
+ addParagraph(where==='first'?0:where==='last'?editing.blocks.length:activeIndex+Number(where==='after'));
+};
+$('#addImage').before(paragraphWhere,addText);
+$('#addImage').parentElement.style.flexWrap='wrap';
+function showParagraphTools(){
+ if(!$('#nichijoHint')&&(editing.tags?.includes('自動日常系')||editing.blocks.some(b=>b.nichijo))){
+  const help=document.createElement('details');
+  help.id='nichijoHint';help.className='hint';
+  help.innerHTML='<summary>吹き出しの書き方</summary><p>本文欄を発言ごとに分け、1行目に「加恋」などの名前だけを、2行目からセリフを入力します。前書きや伝言の原文は別の欄に書けます。</p><p>会話の印が消えた場合は、タグ「自動日常系」を付け、1行目を「【発言】加恋」のようにしてください。「プレビュー」で確認できます。</p>';
+  $('#writing').before(help);
+ }
+ for(const piece of $$('#writing .piece')){
+  const index=Number(piece.dataset.index),controls=piece.querySelector('.piececontrols');
+  controls.style.flexWrap='wrap';
+  const actions=[['前に本文',index],['後に本文',index+1]].map(([label,at])=>{
+   const btn=document.createElement('button');
+   btn.type='button';btn.textContent=label;
+   btn.setAttribute('aria-label',(index+1)+'番目のブロックの'+label+'を追加');
+   btn.onclick=()=>addParagraph(at);
+   return btn;
+  });
+  controls.prepend(...actions);
+  const image=piece.querySelector('img');
+  if(image)image.onclick=()=>piece.querySelector('input')?.focus();
+ }
+}
 function captureInsertion(){const i=Math.min(activeIndex,editing.blocks.length-1);const field=$(`#writing .piece[data-index="${i}"] textarea`);return {index:i,caret:field?field.selectionStart:null};}
 function insert(items,position){const i=position.index;const current=editing.blocks[i];if(current&&['paragraph','heading','quote'].includes(current.type)&&position.caret!==null){const before=current.text.slice(0,position.caret),after=current.text.slice(position.caret);editing.blocks.splice(i,1,{...current,text:before},...items,textBlock(after));activeIndex=i+items.length+1;}else{editing.blocks.splice(i+1,0,...items,textBlock(''));activeIndex=i+items.length+1;}drawWriting();collect();$(`#writing .piece[data-index="${activeIndex}"] textarea`)?.focus();}
 let filePosition=null,linkPosition=null;
-function setUploading(value){uploading=value;$('#uploadState').textContent=value?'画像を読み込み中':'下書き保存では公開内容は変わりません';['#closeEditor','#publishButton','#previewButton','#addImage','#format','#addLink','#arrange'].forEach(s=>$(s).disabled=value);$('#writing').inert=value;}
+function setUploading(value){uploading=value;$('#uploadState').textContent=value?'画像を読み込み中':'下書き保存では公開内容は変わりません';['#closeEditor','#publishButton','#previewButton','#paragraphWhere','#addText','#addImage','#format','#addLink','#arrange'].forEach(s=>$(s).disabled=value);$('#writing').inert=value;}
 async function addFiles(files,position){if(uploading)return;setUploading(true);const items=[];try{for(const f of files){if(!['image/jpeg','image/png','image/webp'].includes(f.type)){message('JPEG PNG WebPの画像を選択してください');continue;}if(f.size>30*1024*1024){message('画像は1枚30MBまでです');continue;}try{const result=await requestAPI('/api/upload',{method:'POST',body:f,headers:{'Content-Type':f.type}});items.push({...imgBlock(result.src,''),bytes:result.bytes});}catch(e){message(e.message||'画像を読み取れません');}}if(items.length)insert(items,position||captureInsertion());}finally{setUploading(false);$('#file').value='';}}
 
 const basePage='/admin';
