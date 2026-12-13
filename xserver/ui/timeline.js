@@ -166,6 +166,13 @@ function decodeTurn(text,id,color,lead) {
  const newline=text.indexOf('\n');
  if(newline<1)return null;
  const label=text.slice(0,newline), rest=text.slice(newline+1);
+ // v1 では先頭の人物をIDに残し、白い発言の見出しだけで同時発言した全員を照合する。
+ if(color==='white'&&lead===0&&label.includes('・')){
+  const ids=label.split('・').map(name=>Object.keys(castNames).find(k=>castNames[k]===name));
+  if(ids.length>4||ids[0]!==id||ids.some(k=>!k)||new Set(ids).size!==ids.length||
+     !rest.trim()||rest.length>80||/[\r\n]/u.test(rest))return null;
+  return {id,color,name:label,body:rest,ids};
+ }
  const quote=label==='美都理が紹介したぐりさんの感想';
  const relay=label==='【みんなへの伝言】預かった原文';
  const secret=label==='【内緒話】あなた → 加恋';
@@ -240,7 +247,8 @@ export function nichijoHTML(post,limit=Infinity,admin=false) {
     if(left)left--;
     if(left)content+=`<strong>${heading}</strong><div class="nichijo-bubble">${clip(body)}</div>`;
    }
-   if(content)html+=`<div class="nichijo-turn" data-bubble="${color}">${portrait(id,name)}<div class="nichijo-lines">${content}</div></div>`;
+   const faces=row.ids?`<div class="nichijo-voices">${row.ids.map(k=>portrait(k,castNames[k])).join('')}</div>`:portrait(id,name);
+   if(content)html+=`<div class="nichijo-turn${row.ids?' nichijo-chorus':''}" data-bubble="${color}">${faces}<div class="nichijo-lines">${content}</div></div>`;
   }
  }
  return '<div class="nichijo-talk">'+html+'</div>';

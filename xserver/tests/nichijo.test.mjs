@@ -43,6 +43,21 @@ test('既存の談話室は初期色、通常の日記は対象外。元記事�
  assert.equal((nichijoHTML(item).match(/春/g)||[]).length,480);
 });
 
+test('同時発言は白い吹き出し1個に全員の名前と個別の紹介リンク。単独の白色と区別する',()=>{
+ const one='美都理\n発表します🌷',more='加恋・Rouge・Violet・Frieda\nええーっ？';
+ const block={type:'paragraph',text:one+'\n\n'+more,nichijo:{v:1,parts:[part(one,'midori','white'),part(more,'karen','white')]}};
+ setNichijoCast({karen:{url:'/exhibitions/3?character=41'},rouge:{url:'/exhibitions/3?character=43'}});
+ for(const html of [nichijoHTML(post(block)),nichijoHTML(post(block),Infinity,true),timelineHTML(post(block),'/')]){
+   assert.equal((html.match(/nichijo-chorus/g)||[]).length,1);
+   assert.equal((html.match(/class="nichijo-bubble"/g)||[]).length,2);
+   assert.equal((html.match(/ええーっ？/g)||[]).length,1);
+   assert.equal((html.match(/class="nichijo-face /g)||[]).length,5);
+   assert.match(html,/加恋・Rouge・Violet・Frieda/);assert.match(html,/character=41/);assert.match(html,/character=43/);
+ }
+ for(const [label,id,color] of [['加恋・加恋','karen','white'],['加恋・Rouge','rouge','white'],['加恋・Rouge','karen','rose'],['加恋・<img>','karen','white']])
+   assert.doesNotMatch(nichijoHTML(post(turn(label+'\nえっ？',id,color))),/nichijo-chorus|<img>/);
+});
+
 test('内緒話と伝言原文を加恋の発言と区別し、元の本文を残す',()=>{
  const secret='【内緒話】あなた → 加恋\n入力\n【内緒話】加恋 → あなた\n返事';
  const relay='【みんなへの伝言】預かった原文\n原文';

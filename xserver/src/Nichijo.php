@@ -45,7 +45,20 @@ final class Nichijo {
         $ids=[];
         foreach ($posts as $post) foreach ($post['blocks']??[] as $b) {
             if (isset($b['nichijo']['parts'])) {
-                foreach ($b['nichijo']['parts'] as $part) if (isset(self::NAMES[$part[0]])) $ids[$part[0]]=true;
+                $pos=0;
+                foreach ($b['nichijo']['parts'] as [$speaker,$color,$length,$quote]) {
+                    if (isset(self::NAMES[$speaker])) $ids[$speaker]=true;
+                    // v1 の文字数はコードポイント単位。本文や引用中の名前を話者にしない。
+                    if ($color==='white'&&$quote===0&&isset(self::NAMES[$speaker])) {
+                        $head=explode("\n",mb_substr($b['text']??'',$pos,min($length,40),'UTF-8'),2)[0];
+                        $names=explode('・',$head);
+                        if (count($names)>=2&&count($names)<=4&&$names[0]===self::NAMES[$speaker][0]&&
+                            count(array_unique($names))===count($names)&&!array_diff($names,array_column(self::NAMES,0))) {
+                            foreach (self::NAMES as $id=>$aliases) if (in_array($aliases[0],$names,true)) $ids[$id]=true;
+                        }
+                    }
+                    $pos+=$length+2;
+                }
             } elseif (($b['nichijo']['v']??null)===0 || self::marked($b)) {
                 $text=$b['text']??'';
                 foreach (self::NAMES as $id=>$names) if (str_contains($text,$names[0])) $ids[$id]=true;
