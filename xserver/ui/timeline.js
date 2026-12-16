@@ -140,6 +140,12 @@ const bubbleColors=new Set('mint sky lilac rose peach lemon lime soda coral sand
 const memberLinks=new Map();
 export function setNichijoCast(cast) {
  memberLinks.clear();
+ for(const id of Object.keys(castNames))if(id.startsWith('vroid-')){delete castNames[id];delete defaultBubbles[id];}
+ for(const [id,profile] of Object.entries(cast||{})){
+  if(!/^vroid-[1-9]\d{0,17}-[1-9]\d{0,19}$/.test(id)||typeof profile?.name!=='string'||
+     !profile.name.trim()||profile.name.length>160||/[\p{Cc}\p{Cf}]/u.test(profile.name))continue;
+  castNames[id]=profile.name;defaultBubbles[id]='mint';
+ }
  for(const [id,name] of Object.entries(castNames)){
   const profile=cast?.[id];
   const face=typeof profile?.face==='string' && /^UklGR[A-Za-z0-9+/]+=*$/.test(profile.face);
@@ -149,12 +155,13 @@ export function setNichijoCast(cast) {
    if(face)style.setProperty('--nichijo-'+id,'url("data:image/webp;base64,'+profile.face+'")');
    else style.removeProperty('--nichijo-'+id);
   }
-  memberLinks.set(id,{face,url,name});
+  const image=typeof profile?.image==='string'&&/^(?:\/api\/public\/images\/[a-f0-9]{64}|https:\/\/vroid-hub\.pximg\.net\/[a-zA-Z0-9._~?&%+=/-]+)$/.test(profile.image)?profile.image:'';
+  memberLinks.set(id,{face,url,name,image});
  }
 }
 function portrait(id,name) {
- const {face,url}=memberLinks.get(id)||{};
- const inside=face?'':esc(name[0]);
+ const {face,url,image}=memberLinks.get(id)||{};
+ const inside=face?'':image?'<img src="'+esc(image)+'" alt="" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:100%;object-fit:cover;border-radius:inherit">':esc(name[0]);
  const attrs=`class="nichijo-face nichijo-${id}"`;
  return url?`<a ${attrs} href="${esc(url)}" aria-label="${esc(name)}の紹介ページ">${inside}</a>`
   :`<span ${attrs} role="img" aria-label="${esc(name)}">${inside}</span>`;
@@ -167,16 +174,23 @@ function decodeTurn(text,id,color,lead) {
  if(newline<1)return null;
  const label=text.slice(0,newline), rest=text.slice(newline+1);
  // v1 では先頭の人物をIDに残し、白い発言の見出しだけで同時発言した全員を照合する。
- if(color==='white'&&lead===0&&label.includes('・')){
-  const ids=label.split('・').map(name=>Object.keys(castNames).find(k=>castNames[k]===name));
-  if(ids.length>4||ids[0]!==id||ids.some(k=>!k)||new Set(ids).size!==ids.length||
+ if(color==='white'&&lead===0&&label!==castNames[id]&&label.includes('・')){
+  const ids=[];
+  let pending=label;
+  const keys=Object.keys(castNames).sort((a,b)=>castNames[b].length-castNames[a].length);
+  while(pending){
+   const next=ids.length?keys.find(k=>pending===castNames[k]||pending.startsWith(castNames[k]+'・')):id;
+   if(!next||!castNames[next]||!(pending===castNames[next]||pending.startsWith(castNames[next]+'・')))return null;
+   ids.push(next);pending=pending.slice(castNames[next].length+1);
+  }
+  if(ids.length<2||ids[0]!==id||ids.some(k=>!k)||new Set(ids).size!==ids.length||
      !rest.trim()||rest.length>80||/[\r\n]/u.test(rest))return null;
   return {id,color,name:label,body:rest,ids};
  }
  const quote=label==='美都理が紹介したぐりさんの感想';
  const relay=label==='【みんなへの伝言】預かった原文';
  const secret=label==='【内緒話】あなた → 加恋';
- const expected=quote?'midori':relay||secret?'karen':Object.keys(castNames).find(k=>castNames[k]===label);
+ const expected=quote?'midori':relay||secret?'karen':id&&castNames[id]===label?id:Object.keys(castNames).find(k=>castNames[k]===label);
  if(!expected||(id!==undefined&&id!==expected))return null;
  id=expected;
  const row={id,color:bubbleColors.has(color)?color:defaultBubbles[id],body:rest,name:castNames[id]};
@@ -210,7 +224,10 @@ function decodeBlock(b){
 }
 
 // 元の区切りが正しい場合は常にそちらを使う。引用中やセリフ中の人物名を拾わない。
-const dialogueHeading=/^(【発言】)?(加恋|美都理|Rouge|Violet|Frieda)[ \t　]*\r?\n/;
+const dialogueHeading={exec(text){
+ const m=/^(【発言】)?([^\r\n]{1,160}?)[ \t　]*\r?\n/u.exec(text);
+ return m&&Object.values(castNames).includes(m[2])?m:null;
+}};
 function editedDialogue(b,colors){
  if(b.type!=='paragraph')return [];
  const text=(b.text||'').replace(/\r\n?/g,'\n');
@@ -218,7 +235,12 @@ function editedDialogue(b,colors){
  if(parts&&(!Array.isArray(parts)||parts.some(p=>!Array.isArray(p)||p.length!==4)))return [];
  // 複数の発言をまとめた段落は、発言数・順序・人物が揃う場合だけ復元する。
  if(Array.isArray(parts)&&parts.length>1){
-  const lines=text.split(/\n\n(?=(?:加恋|美都理|Rouge|Violet|Frieda|【みんなへの伝言】預かった原文|【内緒話】あなた → 加恋|美都理が紹介したぐりさんの感想)\n)/u);
+  const lines=[];
+  for(const section of text.split('\n\n')){
+   const head=section.split('\n',1)[0];
+   if(!lines.length||Object.values(castNames).includes(head)||['【みんなへの伝言】預かった原文','【内緒話】あなた → 加恋','美都理が紹介したぐりさんの感想'].includes(head))lines.push(section);
+   else lines[lines.length-1]+='\n\n'+section;
+  }
   if(lines.length!==parts.length)return [];
   return lines.map((line,i)=>{
    const [id,color,,lead]=parts[i];

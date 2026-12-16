@@ -64,6 +64,14 @@ final class Nichijo {
 
     public static function history(Store $store, array $request):array {
         $op=$request['op']??'';
+        if ($op==='characters') {
+            $items=[];
+            foreach ($store->state()['state']['characterWorks']??[] as $work) {
+                $items[]=['id'=>$work['key'],'name'=>$work['name'],'aliases'=>$work['aliases'],
+                    'intro'=>$work['intro']??null,'image'=>$work['image']??''];
+            }
+            return ['characters'=>$items];
+        }
         if ($op==='list') return self::listing($store,$request['links']??null);
         $id=$request['post']??null;
         $room=$request['room']??null;
@@ -134,7 +142,7 @@ final class Nichijo {
             if (!is_string($speaker)||!is_int($length)||$length<1||$length>200000||
                 !is_int($quote)||$quote<0||$quote>=$length) $fail();
             if ($speaker==='' ? ($color!==''||$quote!==0) :
-                (!isset(self::NAMES[$speaker])||!in_array($color,$colors,true))) $fail();
+                ((!isset(self::NAMES[$speaker])&&!preg_match('/^vroid-[1-9][0-9]{0,17}-[1-9][0-9]{0,19}$/D',$speaker))||!in_array($color,$colors,true))) $fail();
         }
         // An edited paragraph may no longer have the original boundaries. The reader uses
         // plain text in that case, so the author's edit remains readable and reversible.
@@ -153,13 +161,12 @@ final class Nichijo {
             if (isset($b['nichijo']['parts'])) {
                 $pos=0;
                 foreach ($b['nichijo']['parts'] as [$speaker,$color,$length,$quote]) {
-                    if (isset(self::NAMES[$speaker])) $ids[$speaker]=true;
+                    if ($speaker!=='') $ids[$speaker]=true;
                     // v1 の文字数はコードポイント単位。本文や引用中の名前を話者にしない。
-                    if ($color==='white'&&$quote===0&&isset(self::NAMES[$speaker])) {
-                        $head=explode("\n",mb_substr($b['text']??'',$pos,min($length,40),'UTF-8'),2)[0];
+                    if ($color==='white'&&$quote===0&&$speaker!=='') {
+                        $head=explode("\n",mb_substr($b['text']??'',$pos,$length,'UTF-8'),2)[0];
                         $names=explode('・',$head);
-                        if (count($names)>=2&&count($names)<=4&&$names[0]===self::NAMES[$speaker][0]&&
-                            count(array_unique($names))===count($names)&&!array_diff($names,array_column(self::NAMES,0))) {
+                        if (count($names)>=2 && count(array_unique($names))===count($names)) {
                             foreach (self::NAMES as $id=>$aliases) if (in_array($aliases[0],$names,true)) $ids[$id]=true;
                         }
                     }
@@ -167,6 +174,7 @@ final class Nichijo {
                 }
             } elseif (($b['nichijo']['v']??null)===0 || self::marked($b)) {
                 $text=$b['text']??'';
+                $ids['manual']=true;
                 foreach (self::NAMES as $id=>$names) if (str_contains($text,$names[0])) $ids[$id]=true;
             }
         }
@@ -176,18 +184,23 @@ final class Nichijo {
     /** Use published names only. A missing or ambiguous name leaves a plain portrait. */
     public static function cast(array $posts,?Store $admin=null):array {
         $ids=self::used($posts);
-        if (!$ids) return [];
+        if (!$ids && !array_filter($posts,static fn($p)=>in_array('自動日常系',$p['tags']??[],true))) return [];
         $normalize=static fn(string $name):string=>strtolower(preg_replace('/[\s　]+/u','',$name));
         $photos=__DIR__.'/nichijo-faces.json';
         $images=is_file($photos)?json_decode((string)file_get_contents($photos),true):[];
-        $index=[];
+        $index=[];$cast=[];
         foreach (($admin?$admin->publicPosts():$posts) as $p) foreach ($p['characterWorks']??[] as $w) {
             if (!preg_match('#^vroid-([1-9][0-9]{0,17})-([1-9][0-9]{0,19})$#D',$w['key']??'',$m) ||
                 $m[1] !== (string)$p['id']) continue;
-            $index[$normalize($w['name'])]["/exhibitions/$m[1]?character=$m[2]"]=true;
+            $url="/exhibitions/$m[1]?character=$m[2]";
+            $index[$normalize($w['name'])][$url]=true;
+            foreach ($w['aliases']??[$w['key']] as $key) {
+                if ($key!==$w['key'] && !isset($ids[$key])) continue;
+                $cast[$key]=['name'=>$w['name'],'url'=>$url,'image'=>$w['image']??''];
+            }
         }
-        $cast=[];
         foreach ($ids as $id=>$_) {
+            if (!isset(self::NAMES[$id])) continue;
             $matches=[];
             foreach (self::NAMES[$id] as $name) $matches+=$index[$normalize($name)]??[];
             $cast[$id]=['face'=>$images[$id]??null,'url'=>count($matches)===1?array_key_first($matches):null];

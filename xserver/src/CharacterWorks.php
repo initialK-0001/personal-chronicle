@@ -11,10 +11,15 @@ final class CharacterWorks {
     }
 
     public static function catalogue(string $room,string $packed): array {
-        $groups=[];
+        $groups=[];$portraits=[];
         foreach (VroidExhibition::displayModels(VroidExhibition::decode($packed)) as $m) {
             $name=$m['name'];
             $groups[$name][$m['character']]=true;
+            $src=(string)($m['image']??'');
+            if (preg_match('#^/api/(?:public/)?images/([a-f0-9]{64})$#D',$src,$match)) $src='/api/public/images/'.$match[1];
+            elseif (!preg_match('#^https://vroid-hub\.pximg\.net/[a-zA-Z0-9._~?&%+=/-]+$#D',$src)) continue;
+            $priority=(($m['representative']??$m['id'])===$m['id']?1:0)+(!empty($m['isCover'])?2:0);
+            if (!isset($portraits[$name]) || $portraits[$name][0]<$priority) $portraits[$name]=[$priority,$src];
         }
         $works=[];
         foreach ($groups as $name=>$ids) {
@@ -22,6 +27,7 @@ final class CharacterWorks {
             sort($ids,SORT_STRING);
             $id=$ids[0];
             $works[]=['key'=>"vroid-$room-$id",'name'=>(string)$name,'room'=>$room,'character'=>$id,
+                'image'=>$portraits[$name][1]??'',
                 'aliases'=>array_map(static fn($cid)=>"vroid-$room-$cid",$ids),
                 'url'=>"/exhibitions/$room?character=$id"];
         }
