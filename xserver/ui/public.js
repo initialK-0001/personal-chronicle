@@ -15,6 +15,31 @@ let state={posts:[]},view='all',search='',tag='';
 const prose=p=>p.blocks.filter(b=>b.type==='paragraph'||b.type==='quote').map(b=>b.text).join('\n');
 const dateLabel=p=>p.date?esc(timelineDate(p.date)):'';
 const allPosts=()=>[...state.posts,...samples.filter(p=>!state.posts.some(saved=>saved.id===p.id))];
+const themeTools=$('.public-layout .sidebar a[href="/rediscover"]')?.parentElement;
+const themeSelect=document.createElement('select');
+themeSelect.id='mobileTheme';
+themeSelect.setAttribute('aria-label','テーマで絞り込む');
+themeSelect.onchange=()=>chooseTheme(themeSelect.value);
+themeTools?.append(themeSelect);
+themeTools?.classList.add('theme-tools');
+
+function chooseTheme(value){
+ tag=value;
+ applyBrowseFilters();
+}
+
+// PCとモバイルで一覧を共有し、検索入力のたびに選択肢を作り直さない。
+function buildThemes(){
+ const themes=[...new Set(allPosts().flatMap(p=>p.tags))];
+ const buttons=$('#themes');
+ buttons.innerHTML=['すべて',...themes].map(t=>`<button data-tag="${esc(t)}">${esc(t)}</button>`).join('');
+ for(const button of buttons.children){
+  button.onclick=()=>chooseTheme(button.dataset.tag==='すべて'?'':button.dataset.tag);
+ }
+ themeSelect.replaceChildren(new Option('全テーマ',''),...themes.map(t=>new Option(t,t)));
+ if(tag&&!themes.includes(tag))themeSelect.add(new Option(tag,tag));
+ themeSelect.disabled=loading||loadError;
+}
 const dateFilter=mountDateFilter($('#dateFilter'),()=>allPosts().filter(p=>!p.hubIndexOnly).map(p=>p.date),()=>render());
 function filtered(){const pool=new URLSearchParams(location.search).has('works')?allPosts().filter(collectionEligible):allPosts();return pool.filter(p=>!p.hubIndexOnly&&dateFilter.matches(p.date)&&(view!=='images'||p.blocks.some(b=>b.type==='image'))&&(view!=='articles'||(prose(p).trim()&&!p.blocks.some(b=>b.type==='image')))&&(!tag||p.tags.includes(tag))&&(!search||[p.title,prose(p),...p.tags].join(' ').toLowerCase().includes(search.toLowerCase()))).sort((a,b)=>(Date.parse(b.date)||0)-(Date.parse(a.date)||0));}
 function render(){dateFilter.refresh();const filterKey=JSON.stringify([view,search,tag,dateFilter.key()]);if(filterKey!==lastFilter){visibleLimit=50;lastFilter=filterKey;}if(!loading&&returnPosition())visibleLimit=Math.max(visibleLimit,returnPosition().limit||50);const posts=filtered();$('#feed').className='feed timeline';$('#empty').hidden=!!posts.length;$('#pageTitle').textContent=search?'検索結果':tag||'タイムライン';$('#activeFilters').innerHTML=[search?`<span>検索 ${esc(search)}</span>`:'',tag?`<span>${esc(tag)}</span>`:'',dateFilter.active()?`<span>${esc(dateFilter.label())}</span>`:'',(tag||search||dateFilter.active())?'<button id="resetSearch">条件を解除</button>':''].join('');$('#resetSearch')?.addEventListener('click',clearFilters);
@@ -23,8 +48,12 @@ $('#feed').innerHTML=new URLSearchParams(location.search).get('post')?'':posts.s
 let more=$('#loadMorePosts');if(!more){more=document.createElement('button');more.id='loadMorePosts';more.textContent='さらに表示';$('#feed').after(more);}more.hidden=posts.length<=visibleLimit||new URLSearchParams(location.search).has('post');more.onclick=()=>{visibleLimit+=50;render();};
  $$('#feed [data-destination]').forEach(el=>el.onclick=e=>{if(!e.target.closest('a,button,.nichijo-face')&&!window.getSelection()?.toString())location.href=el.dataset.destination;});
  $$('#feed [data-edit]').forEach(el=>el.onclick=()=>editPost(allPosts().find(p=>p.id===el.dataset.edit)));
+ for(const button of $('#themes').children){
+  button.classList.toggle('active',button.dataset.tag===(tag||'すべて'));
+ }
+ themeSelect.value=tag;
  renderPage();if(!loading)restoreTimelinePosition();
-const themes=['すべて',...new Set(allPosts().flatMap(p=>p.tags))];$('#themes').innerHTML=themes.map(t=>`<button data-tag="${esc(t)}" class="${(t==='すべて'&&!tag)||tag===t?'active':''}">${esc(t)}</button>`).join('');$$('#themes button').forEach(b=>b.onclick=()=>{tag=b.dataset.tag==='すべて'?'':b.dataset.tag;applyBrowseFilters();});}
+}
 function applyBrowseFilters(){const q=new URLSearchParams();if(view!=='all')q.set('view',view);if(search)q.set('search',search);if(tag)q.set('theme',tag);if(new URLSearchParams(location.search).has('works'))q.set('works','1');const url=dateFilter.withPeriod(basePage+(q.size?'?'+q:''));if(new URLSearchParams(location.search).has('post')||new URLSearchParams(location.search).has('edit')){location.href=url;return;}history.replaceState(null,'',url);render();}
 function clearFilters(){dateFilter.clear();if(location.search){location.href=basePage;return;}search='';tag='';view='all';$('#search').value='';$$('[data-view]').forEach(x=>x.setAttribute('aria-pressed',String(x.dataset.view==='all')));render();}
 function renderContent(p){return `${p.sample?'<p class="hint">表示確認用の記事</p>':''}<div class="rendered"><div class="hint">${dateLabel(p)}${p.updatedAt&&p.updatedAt!==p.date?'　更新 '+esc(new Date(p.updatedAt).toLocaleString('ja-JP',{timeZone:'Asia/Tokyo'})):''} ${p.tags.map(esc).join(' / ')}</div>${characterLinks(p)}${p.title?`<h1>${esc(p.title)}</h1>`:''}${nichijoHTML(p)??p.blocks.map(publicBlockHTML).join('')}</div>`;}
@@ -88,6 +117,7 @@ search=new URLSearchParams(location.search).get('search')||'';$('#search').value
 
 $$('[data-view]').forEach(b=>b.onclick=()=>{view=b.dataset.view;$$('[data-view]').forEach(x=>x.setAttribute('aria-pressed',String(x===b)));applyBrowseFilters();});$('#search').oninput=e=>{search=e.target.value;applyBrowseFilters();};$('#searchForm').onsubmit=e=>{e.preventDefault();search=$('#search').value;applyBrowseFilters();};$('#brand').onclick=clearFilters;$('#clearFilters').onclick=clearFilters;$('#collectionsButton').onclick=()=>{location.href='/works';};
 
+buildThemes();
 render();
 
-(async()=>{try{const r=await fetch('/api/public/posts',{cache:'no-store'});if(!r.ok)throw Error();const data=await r.json();setNichijoCast(data.nichijoCast);state.posts=data.posts;loading=false;render();}catch{loading=false;loadError=true;render();}})();
+(async()=>{try{const r=await fetch('/api/public/posts',{cache:'no-store'});if(!r.ok)throw Error();const data=await r.json();setNichijoCast(data.nichijoCast);state.posts=data.posts;loading=false;buildThemes();render();}catch{loading=false;loadError=true;render();}})();

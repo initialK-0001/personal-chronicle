@@ -205,6 +205,44 @@ header .brand,.mainnav button{background:transparent}.mainnav button[aria-presse
   }
 }
 
+/* 公開一覧と個別記事では、スマホのテーマ選択を再発見リンクの隣に収める。 */
+#mobileTheme { display: none; }
+@media (max-width: 800px) {
+  .public-layout .sidebar > .theme-tools ~ #themes { display: none !important; }
+  .public-layout .sidebar > .browse-nav {
+    grid-template-columns: auto 1fr auto auto;
+    margin-bottom: 6px;
+  }
+  .public-layout .browse-nav button { white-space: normal; }
+  .public-layout .theme-tools {
+    display: flex;
+    align-items: center;
+    justify-content: space-between;
+    gap: 8px;
+    margin: 0;
+  }
+  .theme-tools > a {
+    display: flex;
+    align-items: center;
+    flex: none;
+    max-width: 56%;
+    min-height: 44px;
+  }
+  #mobileTheme {
+    display: block;
+    flex: 0 1 10rem;
+    min-width: 0;
+    min-height: 44px;
+    padding: 6px 10px;
+    border: 1px solid #a8c8af;
+    border-radius: 5px;
+    background-color: #f2fcf4;
+    color: #245e32;
+    font-size: 16px;
+    text-overflow: ellipsis;
+  }
+}
+
 /* Preserve authored line breaks in the text blocks wherever articles are displayed. */
 .rendered :is(h1,h2,h3,figcaption),
 .gallery-page [aria-label="作品紹介"] :is(p,h2,blockquote,figcaption) {
