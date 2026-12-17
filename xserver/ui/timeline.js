@@ -139,6 +139,7 @@ const defaultBubbles={karen:'rose',midori:'mint',rouge:'coral',violet:'lilac',fr
 const bubbleColors=new Set('mint sky lilac rose peach lemon lime soda coral sand pine marine dusk plum wine white ivory silver charcoal black'.split(' '));
 const memberLinks=new Map();
 export function setNichijoCast(cast) {
+ for(const id of memberLinks.keys())if(typeof document!=='undefined')document.documentElement?.style?.removeProperty('--nichijo-'+id);
  memberLinks.clear();
  for(const id of Object.keys(castNames))if(id.startsWith('vroid-')){delete castNames[id];delete defaultBubbles[id];}
  for(const [id,profile] of Object.entries(cast||{})){
@@ -148,11 +149,12 @@ export function setNichijoCast(cast) {
  }
  for(const [id,name] of Object.entries(castNames)){
   const profile=cast?.[id];
-  const face=typeof profile?.face==='string' && /^UklGR[A-Za-z0-9+/]+=*$/.test(profile.face);
+  const custom=typeof profile?.portrait==='string' && /^data:image\/(?:png|webp);base64,[A-Za-z0-9+/]+={0,2}$/.test(profile.portrait)?profile.portrait:'';
+  const face=!!custom||typeof profile?.face==='string' && /^UklGR[A-Za-z0-9+/]+=*$/.test(profile.face);
   const url=/^\/exhibitions\/[1-9]\d{0,17}\?character=[1-9]\d{0,19}$/.test(profile?.url)?profile.url:'';
   const style=typeof document!=='undefined' && document.documentElement?.style;
   if(style){
-   if(face)style.setProperty('--nichijo-'+id,'url("data:image/webp;base64,'+profile.face+'")');
+   if(face)style.setProperty('--nichijo-'+id,'url("'+(custom||'data:image/webp;base64,'+profile.face)+'")');
    else style.removeProperty('--nichijo-'+id);
   }
   const image=typeof profile?.image==='string'&&/^(?:\/api\/public\/images\/[a-f0-9]{64}|https:\/\/vroid-hub\.pximg\.net\/[a-zA-Z0-9._~?&%+=/-]+)$/.test(profile.image)?profile.image:'';
@@ -162,7 +164,7 @@ export function setNichijoCast(cast) {
 function portrait(id,name) {
  const {face,url,image}=memberLinks.get(id)||{};
  const inside=face?'':image?'<img src="'+esc(image)+'" alt="" loading="lazy" referrerpolicy="no-referrer" style="width:100%;height:100%;object-fit:cover;border-radius:inherit">':esc(name[0]);
- const attrs=`class="nichijo-face nichijo-${id}"`;
+ const attrs=`class="nichijo-face nichijo-${id}"`+(face?` style="background-image:var(--nichijo-${id});background-position:center;background-size:cover"`:'');
  return url?`<a ${attrs} href="${esc(url)}" aria-label="${esc(name)}の紹介ページ">${inside}</a>`
   :`<span ${attrs} role="img" aria-label="${esc(name)}">${inside}</span>`;
 }

@@ -62,8 +62,97 @@ final class Nichijo {
         }
     }
 
+    // 会話用の顔だけを管理する。記事・人物紹介・再生用のモデルには画像を書き込まない。
+    private static function portraitTable(\PDO $db,bool $create):bool {
+        try { $db->query('SELECT speaker FROM chronicle_nichijo_portraits WHERE 1=0'); }
+        catch (\PDOException $e) {
+            if ($e->getCode()!=='42S02' && !str_contains($e->getMessage(),'no such table')) throw $e;
+            if (!$create) return false;
+            $db->exec('CREATE TABLE IF NOT EXISTS chronicle_nichijo_portraits (
+                speaker VARCHAR(52) PRIMARY KEY, version INTEGER NOT NULL, icon MEDIUMTEXT NOT NULL
+            )'.($db->getAttribute(\PDO::ATTR_DRIVER_NAME)==='mysql'?' ENGINE=InnoDB':''));
+        }
+        return true;
+    }
+
+    private static function validPortrait(mixed $icon):bool {
+        if ($icon==='') return true;
+        if (!is_string($icon)||strlen($icon)>240000||!preg_match('#^data:image/(png|webp);base64,#D',$icon,$format)) return false;
+        $encoded=substr($icon,strlen($format[0]));
+        $bytes=base64_decode($encoded,true);
+        if (!$bytes||base64_encode($bytes)!==$encoded) return false;
+        $size=@getimagesizefromstring($bytes);
+        if (!$size||$size[0]!==192||$size[1]!==192||$size['mime']!=='image/'.$format[1]) return false;
+        if ($format[1]==='webp' && (unpack('V',substr($bytes,4,4))[1]+8!==strlen($bytes))) return false;
+        if ($format[1]==='png' && !str_ends_with($bytes,"IEND\xaeB\x60\x82")) return false;
+        return !function_exists('imagecreatefromstring') || @imagecreatefromstring($bytes)!==false;
+    }
+
+    private static function portraits(Store $store,array $request):array {
+        $db=$store->db;
+        if ($request['op']==='portraits') {
+            $known=$request['known']??[];
+            if (!is_array($known)) throw new Failure('顔画像の一覧を再取得してください');
+            $items=[];$bytes=0;
+            if (self::portraitTable($db,false)) {
+                foreach ($db->query('SELECT speaker,version,icon FROM chronicle_nichijo_portraits ORDER BY speaker') as $row) {
+                    $id=$row['speaker'];$version=(int)$row['version'];
+                    if (($known[$id]??0)===$version) continue;
+                    if ($bytes>900000) return ['items'=>$items,'more'=>true];
+                    $items[]=['id'=>$id,'version'=>$version,'icon'=>$row['icon']];
+                    $bytes+=strlen($row['icon'])+100;
+                }
+            }
+            return ['items'=>$items,'more'=>false];
+        }
+        $id=$request['id']??null;$version=$request['version']??null;$icon=$request['icon']??null;
+        if (!is_string($id)||!is_int($version)||$version<0||!self::validPortrait($icon))
+            throw new Failure('顔画像を選び直してください');
+        if (!isset(self::NAMES[$id])) {
+            $exists=false;
+            if (preg_match('/^vroid-[1-9][0-9]{0,17}-[1-9][0-9]{0,19}$/D',$id)) {
+                foreach ($store->state()['state']['characterWorks']??[] as $work) {
+                    if ($work['key']===$id||in_array($id,$work['aliases']??[],true)) { $exists=true;break; }
+                }
+            }
+            if (!$exists) throw new Failure('人物が見つかりません',404);
+        }
+        self::portraitTable($db,true);
+        $conflict=static fn()=>throw new Failure('別の画面で顔画像が変更されました',409);
+        if ($version===0) {
+            try {
+                $db->prepare('INSERT INTO chronicle_nichijo_portraits (speaker,version,icon) VALUES (?,1,?)')->execute([$id,$icon]);
+            } catch (\PDOException $e) {
+                if ((string)$e->getCode()==='23000') $conflict();
+                throw $e;
+            }
+        } else {
+            // 初期画像に戻しても版は残し、別端末の古い保存要求を拒否する。
+            $q=$db->prepare('UPDATE chronicle_nichijo_portraits SET icon=?, version=version+1 WHERE speaker=? AND version=?');
+            $q->execute([$icon,$id,$version]);
+            if ($q->rowCount()!==1) $conflict();
+        }
+        return ['id'=>$id,'version'=>$version+1,'icon'=>$icon];
+    }
+
+    private static function applyPortraits(Store $store,array &$cast,array $ids):void {
+        $keys=array_keys(array_intersect_key($cast,$ids));
+        if (!$keys||!self::portraitTable($store->db,false)) return;
+        foreach (array_chunk($keys,400) as $chunk) {
+            $in=implode(',',array_fill(0,count($chunk),'?'));
+            $q=$store->db->prepare("SELECT speaker,icon FROM chronicle_nichijo_portraits WHERE speaker IN ($in) AND icon<>''");
+            $q->execute($chunk);
+            foreach ($q as $row) {
+                $id=$row['speaker'];
+                unset($cast[$id]['face']);
+                $cast[$id]['portrait']=$row['icon'];
+            }
+        }
+    }
+
     public static function history(Store $store, array $request):array {
         $op=$request['op']??'';
+        if ($op==='portrait'||$op==='portraits') return self::portraits($store,$request);
         if ($op==='characters') {
             $items=[];
             foreach ($store->state()['state']['characterWorks']??[] as $work) {
@@ -155,36 +244,57 @@ final class Nichijo {
         return $b;
     }
 
-    private static function used(array $posts):array {
+    private static function used(array $posts,array &$heads):array {
         $ids=[];
-        foreach ($posts as $post) foreach ($post['blocks']??[] as $b) {
-            if (isset($b['nichijo']['parts'])) {
-                $pos=0;
-                foreach ($b['nichijo']['parts'] as [$speaker,$color,$length,$quote]) {
-                    if ($speaker!=='') $ids[$speaker]=true;
-                    // v1 の文字数はコードポイント単位。本文や引用中の名前を話者にしない。
-                    if ($color==='white'&&$quote===0&&$speaker!=='') {
-                        $head=explode("\n",mb_substr($b['text']??'',$pos,$length,'UTF-8'),2)[0];
-                        $names=explode('・',$head);
-                        if (count($names)>=2 && count(array_unique($names))===count($names)) {
-                            foreach (self::NAMES as $id=>$aliases) if (in_array($aliases[0],$names,true)) $ids[$id]=true;
-                        }
-                    }
-                    $pos+=$length+2;
-                }
-            } elseif (($b['nichijo']['v']??null)===0 || self::marked($b)) {
+        foreach ($posts as $post) {
+            $blocks=$post['blocks']??[];
+            $conversation=array_filter($blocks,static fn($b)=>is_array($b)&&(isset($b['nichijo'])||self::marked($b)));
+            if (!$conversation&&!in_array('自動日常系',$post['tags']??[],true)) continue;
+            foreach ($blocks as $b) {
+                if (($b['type']??'')!=='paragraph') continue;
                 $text=$b['text']??'';
-                $ids['manual']=true;
-                foreach (self::NAMES as $id=>$names) if (str_contains($text,$names[0])) $ids[$id]=true;
+                if (preg_match('/^(【発言】)?([^\r\n]{1,160}?)[ \t　]*\r?\n(?=\S)/u',$text,$m)&&($conversation||$m[1]!=='')) {
+                    $heads[$m[2]]=true;
+                    if ($m[2]==='【みんなへの伝言】預かった原文' && str_contains($text,"\n加恋\n")) $ids['karen']=true;
+                }
+            }
+            if (!$conversation) continue;
+            foreach ($blocks as $b) {
+                if (isset($b['nichijo']['parts'])) {
+                    $pos=0;
+                    foreach ($b['nichijo']['parts'] as [$speaker,$color,$length,$quote]) {
+                        if ($speaker!=='') $ids[$speaker]=true;
+                        // v1 の文字数はコードポイント単位。本文や引用中の名前を話者にしない。
+                        if ($color==='white'&&$quote===0&&$speaker!=='') {
+                            $head=explode("\n",mb_substr($b['text']??'',$pos,$length,'UTF-8'),2)[0];
+                            $names=explode('・',$head);
+                            if (count($names)>=2 && count(array_unique($names))===count($names)) {
+                                foreach ($names as $name) $heads[$name]=true;
+                            }
+                        }
+                        $pos+=$length+2;
+                    }
+                } elseif (($b['nichijo']['v']??null)===0 || self::marked($b)) {
+                    $text=$b['text']??'';
+                    $ids['manual']=true;
+                    foreach (explode("\n\n",$text) as $part) {
+                        $head=preg_replace('/^\d{4}\/\d\d\/\d\d \d\d:\d\d:\d\d　/u','',explode("\n",$part,2)[0]);
+                        if ($head==='【みんなへの伝言】預かった原文'||$head==='【内緒話】あなた → 加恋') $ids['karen']=true;
+                        elseif ($head==='美都理が紹介したぐりさんの感想') $ids['midori']=true;
+                        else $heads[$head]=true;
+                    }
+                }
             }
         }
+        foreach (self::NAMES as $id=>$aliases) if (isset($heads[$aliases[0]])) $ids[$id]=true;
         return $ids;
     }
 
     /** Use published names only. A missing or ambiguous name leaves a plain portrait. */
-    public static function cast(array $posts,?Store $admin=null):array {
-        $ids=self::used($posts);
-        if (!$ids && !array_filter($posts,static fn($p)=>in_array('自動日常系',$p['tags']??[],true))) return [];
+    public static function cast(array $posts,?Store $admin=null,?Store $source=null):array {
+        $heads=[];
+        $ids=self::used($posts,$heads);
+        if (!$ids && !$heads && !array_filter($posts,static fn($p)=>in_array('自動日常系',$p['tags']??[],true))) return [];
         $normalize=static fn(string $name):string=>strtolower(preg_replace('/[\s　]+/u','',$name));
         $photos=__DIR__.'/nichijo-faces.json';
         $images=is_file($photos)?json_decode((string)file_get_contents($photos),true):[];
@@ -194,6 +304,7 @@ final class Nichijo {
                 $m[1] !== (string)$p['id']) continue;
             $url="/exhibitions/$m[1]?character=$m[2]";
             $index[$normalize($w['name'])][$url]=true;
+            if (isset($heads[$w['name']])) $ids[$w['key']]=true;
             foreach ($w['aliases']??[$w['key']] as $key) {
                 if ($key!==$w['key'] && !isset($ids[$key])) continue;
                 $cast[$key]=['name'=>$w['name'],'url'=>$url,'image'=>$w['image']??''];
@@ -205,6 +316,8 @@ final class Nichijo {
             foreach (self::NAMES[$id] as $name) $matches+=$index[$normalize($name)]??[];
             $cast[$id]=['face'=>$images[$id]??null,'url'=>count($matches)===1?array_key_first($matches):null];
         }
+        $source??=$admin;
+        if ($source) self::applyPortraits($source,$cast,$ids);
         return $cast;
     }
 }

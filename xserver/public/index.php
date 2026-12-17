@@ -167,7 +167,7 @@ try {
     if($path==='/api/public/posts'){
         if($method!=='GET')throw new Chronicle\Failure('未対応の操作です',405);
         $feed=Chronicle\PublicCharacters::feed($store,$legacy);
-        respond(['posts'=>array_merge($feed,$cards()),'nichijoCast'=>Chronicle\Nichijo::cast($feed)]);
+        respond(['posts'=>array_merge($feed,$cards()),'nichijoCast'=>Chronicle\Nichijo::cast($feed,null,$store)]);
     }
     if(preg_match('~^/api/public/images/([a-f0-9]{64})$~D',$path,$m)&&$method==='GET')(new Chronicle\Media($store,$config['images']??''))->serve($m[1],true,$legacy->referencesImage($m[1]));
     if($method==='GET'&&str_starts_with($path,'/wp-content/uploads/'))$legacy->media($path,$config['legacy_uploads']??'');
