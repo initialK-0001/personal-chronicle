@@ -13,11 +13,28 @@ test('公開・管理・プレビューとも元記事が先頭。画像とリ�
  for(const html of [nichijoHTML(data),nichijoHTML(data,Infinity,true),timelineHTML(data,'/?post=9'),timelineHTML(data,'/?post=9',true)]){
   assert.ok(html.indexOf('元記事')<html.indexOf('nichijo-turn'));
   assert.match(html,/href="https:\/\/example\.org\/news\?a=1&amp;b=2"/);
-  assert.match(html,/nichijo-karen" href="\/exhibitions\/3\?character=41"/);
+  assert.match(html,/<a class="nichijo-face nichijo-karen"[^>]* href="\/exhibitions\/3\?character=41"/);
   assert.match(html,/span class="nichijo-face nichijo-midori"/);
   assert.match(html,/data-bubble="pine"/);assert.match(html,/data-bubble="lemon"/);
   assert.match(html,/&lt;春&gt;&amp;🌷/);assert.doesNotMatch(html,/javascript|<春>|<iframe/);
  }
+});
+
+test('追加人物の初期画像はリンクの有無や同時発言にかかわらず顔枠内で切り抜く。保存画像は優先する',()=>{
+ const a='vroid-3-71',b='vroid-3-72',image='https://vroid-hub.pximg.net/c/300x400/sample.png';
+ const cast={[a]:{name:'甲',image,url:'/exhibitions/3?character=71'},[b]:{name:'乙',image:'/api/public/images/'+'a'.repeat(64)}};
+ const data=post(turn('甲\nこんにちは',a),turn('甲・乙\nあっ！',a,'white'));
+ setNichijoCast(cast);
+ for(const html of [nichijoHTML(data),nichijoHTML(data,Infinity,true),timelineHTML(data,'/',true)]){
+  assert.equal((html.match(/<a class="nichijo-face nichijo-vroid-3-71"[^>]*><img /g)||[]).length,2);
+  assert.match(html,/<span class="nichijo-face nichijo-vroid-3-72"[^>]*><img /);
+  assert.equal((html.match(/width:100%;height:100%;object-fit:cover/g)||[]).length,3);
+ }
+ setNichijoCast({...cast,[a]:{...cast[a],portrait:'data:image/png;base64,AAAA'}});
+ const saved=nichijoHTML(data,Infinity,true);
+ assert.ok(!saved.includes(image));
+ assert.match(saved,/background-image:var\(--nichijo-vroid-3-71\)/);
+ setNichijoCast({});
 });
 
 test('段落がまとまっても本文中の空行、別人の名前、引用内の名前で分割しない',()=>{

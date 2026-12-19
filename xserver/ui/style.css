@@ -291,7 +291,9 @@ header .brand,.mainnav button{background:transparent}.mainnav button[aria-presse
 .nichijo-origin a{text-decoration:underline;text-underline-offset:.17em;overflow-wrap:anywhere}
 .nichijo-turn{display:flex;gap:10px;align-items:flex-start;margin:0 0 18px;--ink:#202527}
 .nichijo-turn:last-child{margin-bottom:0}
-.nichijo-talk .nichijo-face{display:grid;place-items:center;flex:0 0 42px;height:42px;border-radius:12px;overflow:hidden;background:#edf1e9 var(--face,none) center/cover no-repeat;color:#345d4e;font-size:17px;font-weight:600;text-decoration:none}
+/* 初期画像も枠の寸法に合わせ、本文写真の余白と元画像の縦横比でセルが広がるのを防ぐ。 */
+.nichijo-talk .nichijo-face{display:grid;grid-template:100% / 100%;place-items:center;flex:0 0 42px;height:42px;border-radius:12px;overflow:hidden;background:#edf1e9 var(--face,none) center/cover no-repeat;color:#345d4e;font-size:17px;font-weight:600;text-decoration:none}
+.nichijo-talk .nichijo-face>img{display:block;margin:0;max-height:none;object-position:center}
 .nichijo-talk a.nichijo-face:is(:hover,:focus-visible){outline:2px solid #356354;outline-offset:2px}
 .nichijo-talk span.nichijo-face{cursor:default}
 .nichijo-lines{min-width:0;max-width:76ch}
