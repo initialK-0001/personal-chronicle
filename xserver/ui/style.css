@@ -332,3 +332,17 @@ header .brand,.mainnav button{background:transparent}.mainnav button[aria-presse
 .nichijo-voices .nichijo-face:is(:focus-visible,:hover){z-index:1}
 .nichijo-chorus .nichijo-bubble{background:#fff;color:#ce1826;font-size:calc(1em + .25rem);font-weight:700;line-height:1.5;box-shadow:inset 0 0 0 1px #d8dfdd}
 @media(max-width:480px){.nichijo-voices{display:grid;grid-template-columns:repeat(2,32px);gap:2px}.nichijo-voices .nichijo-face+.nichijo-face{margin-left:0}}
+
+/* 会話の公開確認。長い会話でも、本文だけをスクロールする。 */
+.post-management:has([data-release-room]){flex-wrap:wrap}
+#detail.room-release[open]{display:flex;flex-direction:column;overflow:hidden}
+#detail.room-release .detailhead,#detail.room-release #detailActions{flex:none}
+#detail.room-release #detailContent{margin:0 auto;width:100%;overflow:auto;overscroll-behavior:contain}
+#detail.room-release #detailActions{align-items:center;justify-content:flex-end;flex-wrap:wrap;gap:10px}
+#detail.room-release [role=status]{flex:1 1 240px;font-size:14px;overflow-wrap:anywhere}
+#detail.room-release .release-error{color:#982c27}
+@media(max-width:560px){
+ #detail.room-release .detailhead,#detail.room-release #detailActions{padding:10px 12px}
+ #detail.room-release #detailContent{padding:12px}
+ #detail.room-release [role=status]{flex-basis:100%}
+}

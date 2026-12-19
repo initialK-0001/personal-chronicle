@@ -28,10 +28,10 @@ async function requestAPI(path,options={},retried=false){
  if(!r.ok){if(r.status===409)conflict=true;if(r.status===401)throw Error('ログインの有効期限が切れています 別のタブでログインしてからもう一度操作してください');throw Error(data.error||'保存できません');}
  return data;
 }
-function persist(action='draft',post=editing,postId){
+function persist(action='draft',post=editing,postId,reviewedRevision){
  clearTimeout(saveTimer);if(!ready||conflict)return Promise.reject(Error(conflict?'別の端末で変更されています 入力を書き出してから読み直してください':'保存先に接続できません'));
  dirty=true;$('#saveState').textContent='保存中';const snapshot=post?structuredClone(post):null,version=editVersion;
- const job=queued.catch(()=>{}).then(async()=>{if(conflict)throw Error('別の端末で変更されています 入力を書き出してから読み直してください');const result=await requestAPI('/api/state',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,post:snapshot,id:postId,etag})});etag=result.etag;state=result.state;if(action==='draft'&&editing?.id===snapshot?.id){editing.date=state.draft.date;editing.updatedAt=state.draft.updatedAt;}return result;});queued=job;
+ const job=queued.catch(()=>{}).then(async()=>{if(conflict)throw Error('別の端末で変更されています 入力を書き出してから読み直してください');const result=await requestAPI('/api/state',{method:'POST',headers:{'Content-Type':'application/json'},body:JSON.stringify({action,post:snapshot,id:postId,etag:reviewedRevision===undefined?etag:{[postId]:reviewedRevision}})});etag=result.etag;state=result.state;if(action==='draft'&&editing?.id===snapshot?.id){editing.date=state.draft.date;editing.updatedAt=state.draft.updatedAt;}return result;});queued=job;
  job.then(()=>{if(queued===job&&version===editVersion){dirty=false;$('#saveState').textContent='サーバーに保存済み';$('#connection').textContent='';}}).catch(e=>{$('#saveState').textContent='未保存';$('#connection').textContent=e.message;message(e.message);});return job;
 }
 function collect(){if(!editing)return;editing.title=$('#title').value;editing.work=$('#workRole').value?{role:$('#workRole').value,parent:$('#workRole').value==='work'?null:$('#workParent').value}:null;editing.tags=$('#tags').value.split(/[\s,、]+/).map(s=>s.trim()).filter(Boolean);dirty=true;editVersion++;$('#saveState').textContent='保存待ち';clearTimeout(saveTimer);if(editing.work&&editing.work.role!=='work'&&!editing.work.parent){$('#saveState').textContent='作品を選択してください';return;}saveTimer=setTimeout(()=>persist().catch(()=>{}),700);}
@@ -44,7 +44,8 @@ $('#feed').innerHTML=posts.map(p=>timelineHTML(p,postURL(p),true)+(p.visibility!
  $$('#feed [data-trash]').forEach(el=>el.onclick=()=>trashPost(el.dataset.trash));
  $$('#feed [data-restore]').forEach(el=>el.onclick=()=>restorePost(el.dataset.restore));
  $$('#feed [data-unpublish]').forEach(el=>el.onclick=()=>unpublish(el.dataset.unpublish));
- $$('#feed [data-edit]').forEach(el=>el.onclick=()=>editPost(allPosts().find(p=>p.id===el.dataset.edit)));
+ const postsById=new Map(posts.map(p=>[p.id,p]));
+ $$('#feed [data-edit]').forEach(el=>attachPostActions(el,postsById.get(el.dataset.edit)));
  renderPage();
 const themes=['すべて',...new Set(allPosts().flatMap(p=>p.tags))];$('#themes').innerHTML=themes.map(t=>`<button data-tag="${esc(t)}" class="${(t==='すべて'&&!tag)||tag===t?'active':''}">${esc(t)}</button>`).join('');$$('#themes button').forEach(b=>b.onclick=()=>{tag=b.dataset.tag==='すべて'?'':b.dataset.tag;applyBrowseFilters();});}
 function applyBrowseFilters(){const q=new URLSearchParams();if(view!=='all')q.set('view',view);if(search)q.set('search',search);if(tag)q.set('theme',tag);if(new URLSearchParams(location.search).has('works'))q.set('works','1');const url=dateFilter.withPeriod(basePage+(q.size?'?'+q:''));if(new URLSearchParams(location.search).has('post')||new URLSearchParams(location.search).has('edit')){location.href=url;return;}history.replaceState(null,'',url);render();}
@@ -121,6 +122,78 @@ const basePage='/admin';
 if(new URLSearchParams(location.search).has('collections'))location.replace('/admin?view=works');
 const postURL=p=>basePage+'?'+(p.visibility==='trash'?'view=trash&':'')+'post='+encodeURIComponent(p.id);
 function editPost(p){if(!p||p.sample)return;location.assign('/admin?edit='+encodeURIComponent(p.id));}
+// 編集画面を開かず、談話室から届いた非公開の会話を全文で確認する。
+function isRoomDraft(p){
+ return !!p && !p.sample && p.visibility==='private' && p.blocks.some(b=>
+  b.type==='paragraph' && (b.nichijo?.v===1 || /^nichijo-[a-f0-9-]{7,48}-(?:1-[1-9]\d{0,5}|[1-9]\d{0,2})$/.test(b.id)));
+}
+function attachPostActions(edit,p){
+ edit.onclick=()=>editPost(p);
+ if(!isRoomDraft(p))return;
+ const button=document.createElement('button');
+ button.type='button';
+ button.className='primary';
+ button.dataset.releaseRoom=p.id;
+ button.textContent=p.date?'再公開する':'公開する';
+ button.setAttribute('aria-haspopup','dialog');
+ button.onclick=()=>reviewRoomDraft(p);
+ edit.before(button);
+}
+function reviewRoomDraft(p){
+ const dialog=$('#detail'), revision=etag?.[p.id];
+ if(!ready||editing||dirty||uploading||openEditor.busy||dialog.open||!isRoomDraft(p)||!Number.isInteger(revision))return;
+ dialog.classList.add('room-release');
+ dialog.setAttribute('aria-labelledby','detailLabel');
+ openDetail(p);
+ $('#detailLabel').textContent='公開内容の確認';
+ $('#detailContent').scrollTop=0;
+ const actions=$('#detailActions'),close=$('#closeDetail');
+ const note=document.createElement('span'),cancel=document.createElement('button'),confirm=document.createElement('button');
+ note.setAttribute('role','status');
+ note.textContent=$('#detailContent .nichijo-notice')?'内緒話も含め、全文が公開されます。':'この内容が一般公開されます。';
+ cancel.type=confirm.type='button';
+ cancel.textContent='キャンセル';
+ cancel.onclick=()=>dialog.close();
+ confirm.className='primary';
+ confirm.textContent=p.date?'再公開を確定':'公開を確定';
+ actions.replaceChildren(note,cancel,confirm);
+ let sending=false;
+ const onCancel=e=>{if(sending)e.preventDefault();};
+ dialog.addEventListener('cancel',onCancel);
+ dialog.addEventListener('close',()=>{
+  dialog.removeEventListener('cancel',onCancel);
+  dialog.classList.remove('room-release');
+  actions.replaceChildren();
+ },{once:true});
+ function retry(text){
+  note.textContent=text;
+  note.className='release-error';
+  confirm.textContent='再読み込み';
+  confirm.onclick=()=>location.reload();
+ }
+ confirm.onclick=async()=>{
+  if(sending||!dialog.open)return;
+  const stale='下書きが変更されたため公開しませんでした。読み直して内容をご確認ください。';
+  if(conflict||etag?.[p.id]!==revision||!isRoomDraft(state.posts.find(x=>x.id===p.id)))return retry(stale);
+  sending=close.disabled=cancel.disabled=confirm.disabled=true;
+  confirm.textContent='公開中…';
+  try{
+   // 本文を再送せず、確認した版だけをサーバー側で公開する。
+   await persist('release',null,p.id,revision);
+  }catch(e){
+   // ここでは編集や下書き保存は行っていない。再読込時の離脱警告を残さない。
+   dirty=false;
+   retry(conflict?stale:e.message+'　再読み込みして公開状態をご確認ください。');
+   return;
+  }finally{
+   sending=close.disabled=cancel.disabled=confirm.disabled=false;
+  }
+  dialog.close();
+  render();
+  message('公開しました');
+ };
+}
+
 async function confirmTrash(){const dialog=$('#deleteDialog');dialog.returnValue='cancel';dialog.showModal();return new Promise(resolve=>dialog.addEventListener('close',()=>resolve(dialog.returnValue==='delete'),{once:true}));}
 async function trashPost(postId){if(uploading||!await confirmTrash())return;try{if(editing?.id===postId){collect();await persist();}await persist('trash',null,postId);if(editing){location.assign('/admin');return;}render();message('ゴミ箱に移動しました');}catch(e){message(e.message);}}
 async function restorePost(postId){try{await persist('restore',null,postId);render();message('非公開で戻しました');}catch(e){message(e.message);}}
@@ -136,7 +209,7 @@ function renderPage(){
  document.title=p?(p.title||'投稿')+' | Brand-new TOKYO':'投稿が見つかりません | Brand-new TOKYO';
  if(p?.visibility==='public' && Array.isArray(p.exhibition))articlePage.insertAdjacentHTML('beforeend','<p><a href="/exhibitions/'+encodeURIComponent(p.id)+'">展示室を開く</a></p>');
  if(p?.visibility==='trash'){articlePage.querySelector('.post-management').innerHTML='<button id="pageRestore">非公開で戻す</button>';$('#pageRestore').onclick=async()=>{await restorePost(p.id);location.assign('/admin?view=trash');};return;}
- if(p&&!p.sample)$('#pageEdit').onclick=()=>editPost(p);if($('#pageDelete'))$('#pageDelete').onclick=()=>trashPost(p.id);if($('#pagePrivate'))$('#pagePrivate').onclick=()=>unpublish(p.id);
+ if(p&&!p.sample)attachPostActions($('#pageEdit'),p);if($('#pageDelete'))$('#pageDelete').onclick=()=>trashPost(p.id);if($('#pagePrivate'))$('#pagePrivate').onclick=()=>unpublish(p.id);
 }
 
 search=new URLSearchParams(location.search).get('search')||'';$('#search').value=search;tag=new URLSearchParams(location.search).get('theme')||'';view=new URLSearchParams(location.search).get('view')||'all';$$('[data-view]').forEach(b=>b.setAttribute('aria-pressed',String(b.dataset.view===view)));
